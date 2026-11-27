@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.1.0
+
+A complete UI refresh and visual polish pass across every stage.
+
+- **Code stays as you wrote it.** Function names, arguments and keywords on the stage keep their original case
+  (`fib(n = 4)`, `setTimeout`, `return`) instead of being shouted in capitals. Stage words like ROUND and CALL STACK
+  stay in capitals.
+- **if / switch signs show their condition:** `if score >= 90 ✗`, `elif score >= 70 ✓`, `case 2, 3, 4 ?`.
+- **Binary search** shows each cube's index and where `lo`, `mid` and `hi` point.
+- **Loops** label each body block with the statement it stands for (`print`, `sum+=`, `switch`).
+- **Stacks and queues** collect popped / dequeued values on a shelf, so the LIFO / FIFO order is visible.
+- **Readable objects:** Python and Java objects without `__repr__` / `toString` show as `Node(8)` on the stage instead
+  of `<__main__.Node object at 0x…>`. Program output is unchanged.
+- **Event loop** tickets are wider (no more `resume loa..`), each queue marks its NEXT ticket, and the lane titles stay
+  readable on every theme.
+- Fainter labels (indexes, inactive floors, queue captions) are darker and easier to read; the BFS / DFS queue bar has
+  its own light background.
+- The Gopher casts a small shadow that shrinks as it jumps, recursion floors span the whole stage, and error cards
+  slide up after the stage dims instead of cross-fading.
+- **Redesigned panel & toolbar:** VS Code-native styling with monochrome SVG icons throughout, icon + short-label action
+  buttons (**Guess**, **Race**, **Rec**, **Follow/Fit**, **Details**), a one-click **Details** toggle for step notes,
+  variables and block details, an **Output** box that stays hidden until the program prints output, playback keyboard
+  shortcuts (`Space`, `←`, `→`, `R`, `Esc`), and improved responsive layouts for narrow sidebars and wide bottom panels.
+- **Follow / Fit camera (`gopherviz.camera`):** defaults to `follow` so wide stages stay zoomed in and pan smoothly
+  with the Gopher, with a one-click toggle to `fit` the entire stage.
+- **Theme-aware stage bars & sharper typography:** HUD bars, bottom code bars, canvas backdrop and the **Algorithm race**
+  header now adapt to Day, Night, Cave and Beach themes, with cleaner label rendering and extra vertical room on
+  array/search stages so stacked pointers never collide.
+- **Terraced multi-file islands:** multi-file programs with more than 4 functions in a file now arrange huts in
+  terraced rows connected by ladders instead of shrinking into a thin strip.
+- **Balanced branches & cleaner race view:** `if`/`switch` stages fill the full stage width with detailed doors;
+  **Algorithm race** places `WINS!`/`TIE`/`FINISH #N` badges in the lane header so they never cover cubes, and refines
+  the Big-O growth chart with gridlines and end-of-line labels.
+
 ## 1.0.0
 
 The first public release.

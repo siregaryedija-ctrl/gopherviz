@@ -21,8 +21,7 @@ down a pipe into every function call, swaps the cubes of an array, explores a ma
 2. Put the cursor inside a function, loop, `if` or `switch`. The GopherViz panel opens beside your editor.
 3. Or click **▶ Visualize** above a block, or press `Ctrl+Alt+L` (`Cmd+Alt+L` on macOS).
 
-Use the buttons under the picture to play, pause, step back and forth, or drag the slider. The line the Gopher is
-running is highlighted right in your editor.
+Use the buttons under the picture (or keyboard shortcuts: `Space`, `←`, `→`, `R`) to play, pause, step back and forth, restart, or drag the slider. Use **Follow/Fit** to pan along wide stages or view everything at once, and **Details** to expand variables, step notes and the block list. The line the Gopher is running is highlighted right in your editor.
 
 ## What it shows
 
@@ -46,14 +45,14 @@ to fix it.
 
 ### Guess mode
 
-Press the target button and GopherViz pauses at key moments (up to 5 per run) and asks what happens next: which branch
+Click **Guess** and GopherViz pauses at key moments (up to 5 per run) and asks what happens next: which branch
 runs, what a condition evaluates to, what gets printed, what a function returns, or which error is coming.
 
 ![Guess mode](images/quiz.png)
 
 ### Algorithm race
 
-Press the flag button, pick two functions, and watch them sort the same random list side by side. A chart then shows
+Click **Race**, pick two functions, and watch them sort the same random list side by side. A chart then shows
 how the work of each one grows as the input gets bigger, with a rough Big-O estimate.
 
 ![Algorithm race](images/race.png)
@@ -65,8 +64,8 @@ The record button saves the whole animation as a **GIF**, **MP4** or **WebM**: e
 
 ### Themes and music
 
-Pick a background from the 🎨 menu: **Day**, **Night**, **Cave** or **Beach**, each with its own moving scenery and
-chiptune. By default it follows your VS Code theme. Untick **Pixel** for a smooth background, or set your own music
+Pick a background from the theme menu: **Day**, **Night**, **Cave** or **Beach**, each with its own moving scenery and
+chiptune. By default it follows your VS Code theme. Toggle **Pixel** off for a smooth background, or set your own music
 file for each theme.
 
 ## Input from the user
@@ -83,6 +82,7 @@ the dice button picks new ones.
 | `gopherviz.autoOpen` | `true` | Open the panel when the cursor enters a block |
 | `gopherviz.realtime` | `true` | Update on every keystroke instead of on save |
 | `gopherviz.details` | `false` | Show explanation text, variables, output and the block list next to the picture |
+| `gopherviz.camera` | `follow` | Camera mode on wide stages: `follow` keeps the view zoomed on the Gopher; `fit` shows the whole stage |
 | `gopherviz.highlightLine` | `true` | Highlight the running line in the editor |
 | `gopherviz.codeLens` | `true` | Show **▶ Visualize** above every block |
 | `gopherviz.speed` | `1` | Animation speed: 0.5, 1, 2 or 4 |
