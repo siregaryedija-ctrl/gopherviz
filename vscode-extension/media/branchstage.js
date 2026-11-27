@@ -12,7 +12,9 @@
   const X_SIGN = 30;  // papan kondisi
   const X_DOOR = 76;  // pintu jalur
   const X_TILES = 86; // tepi kiri ubin pertama
-  const LABEL = { 'if': 'IF', 'else-if': 'ELSE IF', 'else': 'ELSE', 'case': 'CASE', 'default': 'DEFAULT', 'skip': 'SKIP' };
+  const SIGN_MAX = 30; // huruf terbanyak di papan kondisi
+  /** Kata kunci cabang seperti ditulis di kode (Python: elif). */
+  const keyword = (kind, lang) => (kind === 'else-if' ? (lang === 'python' ? 'elif' : 'else if') : kind);
   class BranchStage {
     constructor(canvas, hooks) {
       this.cv = canvas;
@@ -30,12 +32,17 @@
     groundY(k) { return this.top + 30 + k * LANE; }
 
     /** Membangun jalur dari blok if/switch (Scene). Cabang "LEWATI" ditambahkan bila tidak ada else/default. */
-    setBlock(block) {
+    setBlock(block, lang) {
       this.block = block;
       const brs = block.branches || [];
       this.lanes = brs.map((b, k) => ({ k, kind: b.kind, label: b.label, line: b.line, body: b.body || [] }));
       if (!brs.some(b => b.kind === 'else' || b.kind === 'default')) {
         this.lanes.push({ k: this.lanes.length, kind: 'skip', label: '', line: 0, body: [] });
+      }
+      // papan kondisi = kode cabangnya ("if score >= 90", "case 2, 3"), cabang tambahan = "no match"
+      for (const ln of this.lanes) {
+        ln.code = ln.kind === 'skip' ? 'no match' : keyword(ln.kind, lang) + (ln.label ? ' ' + ln.label : '');
+        ln.sign = P.fit(ln.code, SIGN_MAX);
       }
       // ubin selebar labelnya; jalur kosong selebar tulisannya (supaya tidak tertimpa pipa keluar)
       let end = X_TILES + 16;
@@ -48,9 +55,9 @@
           return t;
         });
         ln.empty = ln.body.length ? '' : ln.kind === 'skip' ? 'NOTHING MATCHES' : 'EMPTY';
-        end = Math.max(end, ln.empty ? X_TILES + P.textW(ln.empty) + 4 : x + 1);
+        end = Math.max(end, ln.empty ? X_TILES + P.textW(ln.empty) + 4 : x + 1, X_SIGN + P.textW(ln.sign + ' ✓') + 5);
       }
-      this.exitX = end;
+      this.minExitX = end;
       // variabel yang disebut di kepala blok atau label cabang → tampil di HUD
       const text = [block.header, ...brs.map(b => b.label)].join(' ');
       this.hudVars = [...new Set((text.match(/[A-Za-z_]\w*/g) || []).filter(n => !/^(if|else|switch|case|default|true|false|nil|len)$/.test(n)))];
@@ -62,7 +69,8 @@
     layout(hudLines) {
       this.hudLines = hudLines;
       this.top = 16 + (hudLines - 1) * 7;
-      this.W = Math.max(192, this.exitX + 20);
+      this.W = Math.max(192, this.minExitX + 22);
+      this.exitX = this.W - 22;
       this.H = Math.max(96, this.groundY(this.lanes.length - 1) + 16);
       this.world.width = this.W; this.world.height = this.H;
       this.bg.width = this.W; this.bg.height = this.H;
@@ -207,7 +215,7 @@
     codeOf(v) {
       const ln = this.lanes[v.lane];
       if (v.act === 'hit' && ln && v.tile >= 0) return ln.body[v.tile].text || ln.tiles[v.tile].label;
-      if (v.act === 'check' && ln) return `${LABEL[ln.kind].toLowerCase()} ${ln.label || ''}`;
+      if (v.act === 'check' && ln) return ln.code;
       if (v.act === 'tag' || v.act === 'idle') return this.block.header || '';
       if (v.act === 'exit' && v.step.reason) return v.step.reason;
       return '';
@@ -233,31 +241,39 @@
         w.globalAlpha = dim ? 0.35 : 1;
         P.rect(w, X_SHAFT - 6, gy, this.exitX - X_SHAFT + 12, 2, '#e8a9bf');
         P.rect(w, X_SHAFT - 6, gy + 2, this.exitX - X_SHAFT + 12, 2, '#f7d3dd');
-        P.text(w, '>', this.exitX + 1, gy - 6, '#c58ba3');
+        for (let bx = X_SHAFT; bx < this.exitX + 4; bx += 12) P.rect(w, bx, gy + 2, 1, 2, '#d995ae');
+        P.text(w, '>', this.exitX + 1, gy - 6, '#9a5f7c');
 
         // papan kondisi: putih = belum dicek, kedip = sedang dicek, hijau ✓ / merah ✗ = hasilnya
         const tested = v.tested[k];
         const testing = v.act === 'check' && v.lane === k && a < 0.55;
-        const label = LABEL[ln.kind] + (testing ? ' ?' : tested === true ? ' ✓' : tested === false ? ' ✗' : '');
+        const label = ln.sign + (testing ? ' ?' : tested === true ? ' ✓' : tested === false ? ' ✗' : '');
         let fill = '#ffffff', col = P.INK;
         if (testing) col = Math.floor(now / 180) % 2 ? P.INK : '#c2457a';
         else if (tested === true || v.chosen === k) { fill = '#dcf3e6'; col = '#2f8a5c'; }
         else if (tested === false) { fill = '#fde2e7'; col = '#c2457a'; }
-        const bw = P.textW(label) + 6, by = gy - 28;
+        const bw = P.textW(label) + 9, by = gy - 28; // ✓ / ✗ huruf halus sedikit lebih lebar dari 4 piksel
         P.rect(w, X_SIGN + 2, by + 9, 1, gy - by - 9, P.INK);
         P.box(w, X_SIGN, by, bw, 9, fill, P.INK);
         P.text(w, label, X_SIGN + 3, by + 2, col);
 
-        // pintu jalur: terbuka bila cabang ini dipilih
+        // pintu jalur: bingkai berpanel, terbuka bila cabang ini dipilih
         const opening = v.chosen === k ? P.clamp(v.act === 'enter' && v.lane === k ? a * 2 : 1, 0, 1) : 0;
         const doorH = Math.round(16 * (1 - opening));
-        P.rect(w, X_DOOR - 2, gy - 18, 1, 18, P.INK);
-        P.rect(w, X_DOOR + 4, gy - 18, 1, 18, P.INK);
-        P.rect(w, X_DOOR - 2, gy - 19, 7, 1, P.INK);
-        if (doorH > 0) P.rect(w, X_DOOR - 1, gy - 18, 5, doorH, tested === false ? '#f39a8a' : '#c9b3d8');
+        P.rect(w, X_DOOR - 3, gy - 19, 9, 1, P.INK);
+        P.rect(w, X_DOOR - 2, gy - 20, 7, 1, '#9a5f7c');
+        P.rect(w, X_DOOR - 3, gy - 18, 1, 18, P.INK);
+        P.rect(w, X_DOOR + 5, gy - 18, 1, 18, P.INK);
+        P.rect(w, X_DOOR - 2, gy - 18, 7, 18, '#3f2c47');
+        if (doorH > 0) {
+          const dcol = tested === false ? '#f39a8a' : '#c9b3d8';
+          P.rect(w, X_DOOR - 2, gy - 18, 7, doorH, dcol);
+          P.rect(w, X_DOOR - 1, gy - 17, 5, Math.max(0, doorH - 2), P.mix(dcol, '#ffffff', 0.25));
+          if (doorH >= 10) P.rect(w, X_DOOR + 3, gy - 10, 1, 2, '#f3c75a');
+        }
 
         // ubin isi cabang, berlabel nama perintahnya
-        if (ln.empty) P.text(w, ln.empty, X_TILES, gy - 7, '#c58ba3');
+        if (ln.empty) P.text(w, ln.empty, X_TILES, gy - 7, '#9a5f7c');
         ln.body.forEach((n, j) => {
           const t = ln.tiles[j], hit = v.act === 'hit' && v.lane === k && v.tile === j;
           P.labelTile(w, t, gy, n.kind, hit && a > 0.45 ? (a - 0.45) / 0.4 : 0);
@@ -268,7 +284,7 @@
       // gopher
       const jump = (v.act === 'hit' && v.tile >= 0) ? Math.round(Math.sin(Math.PI * a) * 8) : 0;
       // saat mengecek kondisi tanda tanya ada di papan kondisi (balon di kepala akan menimpanya)
-      const head = P.drawGopher(w, pos.x, pos.y - jump, face, walking ? Math.floor(now / 140) % 2 : 0, alpha);
+      const head = P.drawGopher(w, pos.x, pos.y - jump, face, walking ? Math.floor(now / 140) % 2 : 0, alpha, pos.y);
       if (v.act === 'idle') P.bubble(w, pos.x, head - 14 + (Math.floor(now / 300) % 2 ? -1 : 0), '?', P.INK);
 
       for (const p of this.parts) P.rect(w, Math.round(p.x), Math.round(p.y), 1, 1, p.col);
@@ -276,16 +292,12 @@
       // seluruh dunia terlihat (tanpa kamera); HUD di pojok kiri atas
       const ox = 0, oy = 0;
       const s = v.step;
-      P.rect(w, 0, 0, this.W, this.top + 1, 'rgba(255,248,251,0.75)'); // latar HUD supaya awan tidak menimpa teks
-      P.text(w, `${this.block.id} ${this.block.kind === 'switch' ? 'SWITCH' : 'IF'}${s.run > 1 ? ' #' + s.run : ''}`, ox + 4, oy + 3, P.INK);
-      this.hudText(s).slice(0, this.hudLines).forEach((ln, j) => P.text(w, ln, ox + 4, oy + 10 + j * 7, '#c2457a'));
+      const u = P.hudBar(w, this.W, this.top + 1);
+      P.text(w, `${this.block.id} ${this.block.kind === 'switch' ? 'SWITCH' : 'IF'}${s.run > 1 ? ' #' + s.run : ''}`, ox + 4, oy + 3, u.fg);
+      this.hudText(s).slice(0, this.hudLines).forEach((ln, j) => P.text(w, ln, ox + 4, oy + 10 + j * 7, u.accent));
       // baris paling bawah: kode yang sedang dijalankan Gopher
       const code = this.codeOf(v);
-      if (code) {
-        const y = this.H - 8;
-        P.rect(w, 0, y - 2, this.W, 9, 'rgba(255,248,251,0.85)');
-        P.text(w, P.fit('> ' + code, Math.floor((this.W - 8) / 4)), 4, y, P.INK);
-      }
+      if (code) P.codeBar(w, this.W, this.H, '> ' + code, 0, u.fg);
       P.present(this.ctx, this.cv, this.world, this.W, this.H);
       if (v.act === 'panic' && a > 0.2) {
         const img = P.stamp('PANIC!', '#d9467c'), S = this.cv.__k || 4;

@@ -24,6 +24,7 @@
   P.smoothText(world);
   const c = world.getContext('2d');
 
+  const backOut = x => 1 + 2.70158 * Math.pow(x - 1, 3) + 1.70158 * Math.pow(x - 1, 2); // naik, lewat sedikit, kembali
   const seg = (ms, a, b) => clamp((ms - a) / (b - a), 0, 1); // kemajuan 0..1 di antara a..b ms
   const walkStep = ms => Math.floor(ms / 140) % 2;
 
@@ -263,17 +264,23 @@
     const ms = t * DUR;
     paint(e, ms);
     const cw = canvas.width, ch = canvas.height;
-    const fade = clamp(t * 8, 0, 1);
+    // panggung meredup dulu, lalu kartu naik dari bawah dengan sedikit pantulan (bukan dua lapisan
+    // yang saling menembus selama crossfade)
+    const dim = clamp(t * 14, 0, 1), pop = clamp((t - 0.03) / 0.08, 0, 1);
+    const rise = 1 - backOut(pop), fade = clamp(pop * 3, 0, 1);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = `rgba(42, 31, 48, ${0.55 * fade})`;
+    ctx.fillStyle = `rgba(42, 31, 48, ${0.6 * dim})`;
     ctx.fillRect(0, 0, cw, ch);
     const k = Math.max(1, Math.floor(Math.min((cw * 0.92) / W, (ch * 0.92) / H)));
     const w = W * k, h = H * k;
-    ctx.globalAlpha = fade;
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(world, Math.round((cw - w) / 2), Math.round((ch - h) / 2), w, h);
-    P.flushTexts(ctx, world, k, Math.round((cw - w) / 2), Math.round((ch - h) / 2), fade);
+    const x = Math.round((cw - w) / 2), y = Math.round((ch - h) / 2 + rise * ch * 0.3);
+    if (fade > 0) {
+      ctx.globalAlpha = fade;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(world, x, y, w, h);
+    }
+    P.flushTexts(ctx, world, k, x, y, fade);
     ctx.restore();
   }
 

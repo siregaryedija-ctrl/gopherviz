@@ -65,14 +65,20 @@
       // urutan tampilan: tumpukan = dasar → puncak; antrian = depan (keluar) → belakang (masuk).
       // Barang masuk di ujung depan (Java ArrayDeque.push, appendleft): urutannya dibalik.
       const norm = l => (info.pushEnd === 'front' ? l.slice().reverse() : l.slice());
-      const views = trace.steps.map((s, i) => ({
-        step: s, list: norm(info.lists[i]), before: norm(i > 0 ? info.lists[i - 1] : info.init),
-        ev: info.events[i].find(e => e.type === 'push' || e.type === 'pop') || null,
-      }));
+      // out = nilai yang sudah keluar sebelum langkah ini (rak POPPED/DEQUEUED: urutan LIFO/FIFO terlihat)
+      let out = [];
+      const views = trace.steps.map((s, i) => {
+        const v = {
+          step: s, list: norm(info.lists[i]), before: norm(i > 0 ? info.lists[i - 1] : info.init),
+          ev: info.events[i].find(e => e.type === 'push' || e.type === 'pop') || null, out,
+        };
+        if (v.ev && v.ev.type === 'pop') out = [...out, v.ev.value];
+        return v;
+      });
       const maxN = Math.max(1, ...views.map(v => Math.max(v.list.length, v.before.length)));
       this.maxN = maxN;
       if (this.stack) {
-        this.cs = P.clamp(Math.floor(84 / maxN) - 2, 9, 18);
+        this.cs = P.clamp(Math.floor(84 / maxN) - 2, 9, 20);
         this.W = 192; this.H = 128; this.GY = 112;
       } else {
         this.cs = P.clamp(Math.floor(150 / maxN) - 4, 10, 20);
@@ -116,23 +122,41 @@
       P.textCenter(w, P.fit(String(val).replace(/^['"]|['"]$/g, ''), Math.max(1, Math.floor(cs / 4))), Math.round(x + cs / 2), Math.round(y - cs + (cs - 5) / 2), P.INK);
     }
 
+    /** Rak kanan atas: nilai yang sudah keluar, berurutan (yang terbaru di ujung). Antrian: satu baris saja (di bawahnya ban berjalan). */
+    tray(w, vals, label) {
+      if (!vals.length) return;
+      const s = 13, pitch = 16, cols = 4, n = Math.min(vals.length, this.stack ? 12 : 4), x0 = this.W - 6 - cols * pitch, y0 = 32;
+      P.tag(w, label, x0 + 2, y0 - 10, '#2f8a5c');
+      const first = vals.length - n;
+      for (let k = 0; k < n; k++) {
+        const val = vals[first + k], x = x0 + (k % cols) * pitch, y = y0 + Math.floor(k / cols) * pitch;
+        P.cube(w, x, y, s, s, this.col(val), 1);
+        P.textCenter(w, String(val).replace(/^['"]|['"]$/g, '').slice(0, 3), x + s / 2, y + 4, P.INK);
+      }
+    }
+
     render(i, t) {
       const v = this.snaps[i];
       if (!v) return;
       const w = this.wx, now = this.clock;
       P.drawBg(w, this.bg);
+      // nilai yang baru keluar masuk rak sesudah sampai di tangan Gopher
+      const landed = v.ev && v.ev.type === 'pop' && t > 0.75 ? [...v.out, v.ev.value] : v.out;
+      this.tray(w, landed, this.stack ? 'POPPED' : 'DEQUEUED');
       if (this.stack) this.renderStack(w, v, t, now); else this.renderQueue(w, v, t, now);
       for (const p of this.parts) P.rect(w, Math.round(p.x), Math.round(p.y), 1, 1, p.col);
-      P.rect(w, 0, 0, this.W, 16, 'rgba(255,248,251,0.75)');
-      P.text(w, this.stack ? 'STACK (LIFO)' : 'QUEUE (FIFO)', 4, 3, P.INK);
-      P.text(w, `SIZE ${v.list.length}`, 4, 10, '#c2457a');
+      const u = P.hudBar(w, this.W, 17);
+      P.text(w, this.stack ? 'STACK (LIFO)' : 'QUEUE (FIFO)', 4, 3, u.fg);
+      P.text(w, `SIZE ${v.list.length}`, 4, 10, u.accent);
       P.present(this.ctx, this.cv, this.world, this.W, this.H);
     }
 
     renderStack(w, v, t, now) {
-      const cs = this.cs, gap = 2, cx = Math.round(this.W / 2 + 10), x = cx - cs / 2, GY = this.GY;
+      const cs = this.cs, gap = 2, cx = Math.round(this.W / 2 - 8), x = cx - cs / 2, GY = this.GY;
       const yAt = k => GY - k * (cs + gap);
-      // alas menara
+      // tabung menara setinggi isi terbanyak, lalu alasnya
+      const tubeTop = yAt(this.maxN - 1) - cs - 6, d = Math.max(1, Math.round(cs / 6));
+      P.dashedBox(w, Math.round(x - 4), tubeTop, cs + d + 9, GY - tubeTop, '#d7a2c9');
       P.rect(w, x - 6, GY, cs + 12, 3, '#c9a2b8');
       const push = v.ev && v.ev.type === 'push', pop = v.ev && v.ev.type === 'pop';
       const list = pop ? v.before : v.list;
@@ -193,7 +217,10 @@
       const face = pop && t > 0.6 ? 'happy' : (now % 3400) < 130 ? 'blink' : 'idle';
       const hy = P.drawGopher(w, 16, GY, face, 0);
       if (pop && t > 0.7) P.text(w, `DEQUEUE ${P.fit(String(v.ev.value).replace(/^['"]|['"]$/g, ''), 6)}`, 8, hy - 10, '#2f8a5c');
-      if (push && t < 0.6) P.text(w, `ENQUEUE ${P.fit(String(v.ev.value).replace(/^['"]|['"]$/g, ''), 6)}`, this.W - 70, 22, '#d9467c');
+      if (push && t < 0.6) {
+        const label = `ENQUEUE ${P.fit(String(v.ev.value).replace(/^['"]|['"]$/g, ''), 6)}`;
+        P.text(w, label, Math.round(P.clamp(xAt(v.list.length - 1) - 10, 4, this.W - P.textW(label) - 4)), GY - cs - 12, '#d9467c');
+      }
     }
   }
 

@@ -1,31 +1,61 @@
-/* Panel mengikuti tema VS Code. Hanya panggung pixel yang punya warna sendiri (dunia pastel). */
+/* Panel mengikuti tema VS Code secara native; hanya panggung pixel yang memakai palet dunianya sendiri. */
 :root {
-  --gap: 12px;
+  --gap: 10px;
   --radius: 8px;
-  --muted: var(--vscode-descriptionForeground);
-  --border: var(--vscode-panel-border, var(--vscode-widget-border, rgba(128, 128, 128, 0.35)));
-  --accent: var(--vscode-focusBorder, #d9467c);
+  --muted: var(--vscode-descriptionForeground, #9d9d9d);
+  --border: var(--vscode-panel-border, var(--vscode-widget-border, rgba(128, 128, 128, 0.28)));
+  --surface: var(--vscode-editorWidget-background, var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.08)));
+  --surface-hover: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.16));
+  --btn-bg: var(--vscode-button-background, #0e639c);
+  --btn-fg: var(--vscode-button-foreground, #ffffff);
+  --sec-bg: var(--vscode-button-secondaryBackground, rgba(128, 128, 128, 0.18));
+  --sec-fg: var(--vscode-button-secondaryForeground, inherit);
+  --sec-hover: var(--vscode-button-secondaryHoverBackground, rgba(128, 128, 128, 0.28));
+  --accent: var(--vscode-focusBorder, #007fd4);
 }
+*, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
-/* Mode gambar saja (bawaan): hanya panggung pixel + tombol putar/kecepatan, tanpa teks penjelasan. */
-body.pic .top, body.pic #note, body.pic #stepNote, body.pic #tLabel, body.pic #partsSection, body.pic #varsSection,
+
+/* Mode ringkas (bawaan): panggung + kontrol pemutar; rincian dibuka lewat tombol Details. */
+body.pic .top, body.pic #note, body.pic #stepNote, body.pic #partsSection, body.pic #varsSection,
 body.pic #memSection, body.pic #navSection { display: none !important; }
+
 body {
   margin: 0;
-  padding: 0 14px 18px;
+  padding: 0 14px 16px;
   font-family: var(--vscode-font-family);
   font-size: var(--vscode-font-size);
   color: var(--vscode-foreground);
   background: var(--vscode-editor-background);
+  overflow-x: hidden;
 }
-.app { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); margin: 0 auto; padding-top: 12px; }
-/* Tempat lebar dan pendek (mis. panel bawah sebelah Terminal): gambar di kiri, tombol & output di kanan. */
+
+.app {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+  width: 100%;
+  margin: 0 auto;
+  padding-top: 12px;
+}
+.stage-col, .dock { display: grid; gap: var(--gap); min-width: 0; align-content: start; }
+.app > *, .stage-col > *, .dock > * { min-width: 0; }
+
+/* Panel bawah (sebelah Terminal) / area lebar dan pendek: panggung di kiri, kontrol & info di kanan. */
 body.wide { padding-bottom: 8px; }
-body.wide .app { grid-template-columns: minmax(0, 1fr) minmax(220px, 300px); grid-template-rows: repeat(14, auto) 1fr; row-gap: 0; padding-top: 8px; }
-body.wide .app > * { grid-column: 2; margin-bottom: 8px; }
-body.wide .app > .stage { grid-column: 1; grid-row: 1 / -1; align-self: start; margin-bottom: 0; }
-body.wide .tracebar { margin-top: 0; flex-wrap: wrap; }
-.app > * { min-width: 0; }
+body.wide .app {
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);
+  align-items: start;
+  gap: 12px;
+  padding-top: 8px;
+}
+body.wide .stage-col { position: sticky; top: 8px; }
+body.wide .dock {
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
 h2 {
   margin: 0 0 6px;
   font-size: 11px;
@@ -35,9 +65,10 @@ h2 {
   color: var(--muted);
 }
 
+/* ---------- Header Details ---------- */
 .top { display: grid; gap: 6px; }
 .title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.loop-id { font-weight: 700; font-size: 1.25em; font-variant-numeric: tabular-nums; }
+.loop-id { font-weight: 700; font-size: 1.2em; font-variant-numeric: tabular-nums; }
 .kind { color: var(--muted); }
 .chip {
   font-size: 11px;
@@ -50,9 +81,10 @@ h2 {
   display: block;
   padding: 6px 10px;
   border-radius: 6px;
+  border: 1px solid var(--border);
   font-family: var(--vscode-editor-font-family);
   font-size: var(--vscode-editor-font-size);
-  background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.12));
+  background: var(--vscode-textCodeBlock-background, var(--surface));
   overflow-x: auto;
   white-space: pre;
 }
@@ -63,95 +95,240 @@ h2 {
 }
 .explain { margin: 0; color: var(--muted); line-height: 1.45; }
 
+/* ---------- Panggung & Viewport Kamera ---------- */
 .stage {
   position: relative;
   display: flex;
   justify-content: center;
 }
-/* Canvas berukuran sebesar dunia (lihat P.present). Ukuran tampilnya diatur main.js (fitStage): memenuhi
-   ruang yang ada dengan bentuk dunia tetap utuh, dikali ukuran pilihan user (pegangan di pojok). */
+.stage-frame {
+  position: relative;
+  display: inline-flex;
+  max-width: 100%;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+  overflow: hidden;
+}
+.stage-viewport {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(128, 128, 128, 0.45) transparent;
+}
+.stage-viewport::-webkit-scrollbar { height: 6px; }
+.stage-viewport::-webkit-scrollbar-thumb { background: rgba(128, 128, 128, 0.4); border-radius: 999px; }
+.stage-viewport::-webkit-scrollbar-track { background: transparent; }
+
 .stage canvas {
   display: block;
-  max-width: 100%;
-  border: 2px solid #4a3550;
-  border-radius: var(--radius);
-  background: #fde3eb;
   image-rendering: pixelated;
 }
 .grip {
   position: absolute;
+  right: 3px;
+  bottom: 3px;
+  z-index: 4;
   width: 14px;
   height: 14px;
   cursor: nwse-resize;
   touch-action: none;
-  border-bottom-right-radius: var(--radius);
-  background: linear-gradient(135deg, transparent 0 45%, #4a3550 45% 55%, transparent 55% 65%, #4a3550 65% 75%, transparent 75%);
-  opacity: 0.55;
+  border-bottom-right-radius: 6px;
+  background: linear-gradient(135deg, transparent 0 42%, var(--vscode-foreground, #888) 42% 52%, transparent 52% 64%, var(--vscode-foreground, #888) 64% 74%, transparent 74%);
+  opacity: 0;
+  transition: opacity 0.15s ease;
 }
-.grip:hover, .grip.drag { opacity: 1; }
+.stage-frame:hover .grip, .grip.drag { opacity: 0.78; }
+
 .overlay {
   position: absolute;
   inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 12px;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  padding: 14px;
+  background: rgba(0, 0, 0, 0.34);
+  backdrop-filter: blur(2px);
+}
+.overlay-card {
+  max-width: min(360px, 100%);
+  padding: 12px 16px;
   border-radius: var(--radius);
-  background: linear-gradient(rgba(253, 227, 235, 0) 35%, rgba(253, 241, 245, 0.92));
-  color: #3f2c47;
+  border: 1px solid var(--border);
+  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+  color: var(--vscode-foreground);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+  display: grid;
+  justify-items: center;
+  gap: 10px;
   text-align: center;
 }
-.overlay p { margin: 0; font-weight: 600; white-space: pre-line; line-height: 1.5; }
-.note { margin: -4px 0 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
+.overlay p { margin: 0; font-weight: 500; white-space: pre-line; line-height: 1.5; }
+.note { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
 .note.warn { color: var(--vscode-editorWarning-foreground, #cca700); }
 
-.tracebar { display: flex; align-items: center; gap: 6px; margin-top: -4px; }
+/* ---------- Baris 1: Pemutar Langkah ---------- */
+.tracebar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.transport { display: inline-flex; align-items: center; gap: 3px; flex: none; }
 .icon-btn {
   display: inline-grid;
   place-items: center;
   width: 28px;
   height: 26px;
   padding: 0;
-  border: 0;
+  border: 1px solid transparent;
   border-radius: 6px;
-  background: var(--vscode-button-secondaryBackground);
-  color: var(--vscode-button-secondaryForeground);
+  background: transparent;
+  color: var(--vscode-foreground);
   cursor: pointer;
   flex: none;
+  transition: background 0.12s, border-color 0.12s;
 }
-.icon-btn:hover { background: var(--vscode-button-secondaryHoverBackground); }
-.icon-btn.primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
-.icon-btn svg { width: 12px; height: 12px; fill: currentColor; fill-rule: evenodd; }
-.tracebar input[type="range"] { flex: 1; min-width: 60px; accent-color: var(--vscode-button-background); }
+.icon-btn:hover { background: var(--surface-hover); border-color: var(--border); }
+.icon-btn.primary { background: var(--btn-bg); color: var(--btn-fg); border-color: transparent; }
+.icon-btn.primary:hover { filter: brightness(1.08); }
+.icon-btn svg, .pill-btn svg, .theme-pick svg { width: 14px; height: 14px; fill: currentColor; fill-rule: evenodd; flex: none; }
+
+.scrub-wrap { flex: 1; min-width: 60px; display: flex; align-items: center; }
+#tScrub {
+  width: 100%;
+  height: 4px;
+  margin: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--btn-bg) var(--pct, 0%), rgba(128, 128, 128, 0.3) var(--pct, 0%));
+  cursor: pointer;
+}
+#tScrub::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--btn-bg);
+  border: 2px solid var(--vscode-editor-background);
+  box-shadow: 0 0 0 1px var(--border);
+  transition: transform 0.1s ease;
+}
+#tScrub:hover::-webkit-slider-thumb { transform: scale(1.18); }
+#tScrub::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--btn-bg);
+  border: 2px solid var(--vscode-editor-background);
+  box-shadow: 0 0 0 1px var(--border);
+}
+.tlabel {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.14));
+  border: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---------- Baris 2: Mode, Kamera & Rincian ---------- */
+.actionbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.pill-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.view-group { margin-left: auto; }
+.pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--vscode-foreground);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+.pill-btn:hover { background: var(--surface-hover); }
+.pill-btn[aria-pressed="true"] {
+  background: var(--btn-bg);
+  color: var(--btn-fg);
+  border-color: transparent;
+}
+.pill-btn.tog[aria-pressed="false"] {
+  background: transparent;
+  color: var(--muted);
+  border-style: dashed;
+}
+.pill-btn.rec-btn svg { color: #e5534b; }
+
+@media (max-width: 420px) {
+  .tracebar { flex-wrap: wrap; }
+  .scrub-wrap { order: 3; flex: 1 0 100%; }
+  .tlabel { margin-left: auto; }
+}
+body.wide .tracebar { flex-wrap: wrap; }
+body.wide .scrub-wrap { order: 3; flex: 1 0 100%; }
+body.wide .tlabel { margin-left: auto; }
+
+@media (max-width: 340px) {
+  body { padding: 0 8px 12px; }
+  .actionbar .pill-btn { padding: 0 7px; }
+  .actionbar .pill-btn span { display: none; }
+}
+
+/* ---------- Input, Step Note, Output & Variabel ---------- */
 .inputbar { display: flex; align-items: center; gap: 6px; }
 .inputbar label { font-size: 12px; color: var(--muted); flex: none; }
 .inputbar input {
   flex: 1;
   min-width: 0;
-  padding: 4px 8px;
+  padding: 5px 8px;
   border-radius: 6px;
   border: 1px solid var(--vscode-input-border, var(--border));
-  background: var(--vscode-input-background);
-  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background, var(--surface));
+  color: var(--vscode-input-foreground, inherit);
   font-family: var(--vscode-editor-font-family);
   font-size: 12px;
 }
 .inputbar input:focus { outline: 1px solid var(--accent); outline-offset: 0; }
-.tlabel { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.inputbar .icon-btn { border: 1px solid var(--border); background: var(--surface); }
+
 .step-note {
   margin: 0;
   padding: 6px 10px;
   border-radius: 6px;
   font-family: var(--vscode-editor-font-family);
   font-size: var(--vscode-editor-font-size);
-  background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.12));
-  border-left: 3px solid var(--vscode-button-background);
+  background: var(--vscode-textCodeBlock-background, var(--surface));
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--btn-bg);
   overflow-wrap: anywhere;
   min-height: 1.5em;
 }
 .step-note.warn { border-left-color: var(--vscode-editorError-foreground, #f14c4c); }
+
 .vars { display: flex; flex-wrap: wrap; gap: 6px; }
 .var {
   font-family: var(--vscode-editor-font-family);
@@ -159,18 +336,21 @@ h2 {
   padding: 2px 8px;
   border-radius: 6px;
   border: 1px solid var(--border);
+  background: var(--surface);
   overflow-wrap: anywhere;
 }
 .var b { color: var(--vscode-symbolIcon-variableForeground, var(--accent)); font-weight: 600; }
 .var.changed { animation: flash 0.8s ease-out; border-color: var(--vscode-editorWarning-foreground, #cca700); }
 @keyframes flash { from { background: var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, 0.33)); } }
 .muted { color: var(--muted); font-size: 12px; }
+
 /* Kotak output (seperti terminal kecil). Garis hijau di atas memanjang setiap kali output bertambah. */
 #outSection {
   position: relative;
   overflow: hidden;
   padding: 8px 10px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
   background: var(--vscode-terminal-background, var(--vscode-textCodeBlock-background, #1e1e1e));
 }
 #outSection h2 { margin-bottom: 4px; font-size: 10px; }
@@ -194,10 +374,10 @@ h2 {
   color: var(--vscode-terminal-ansiGreen, #89d185);
   white-space: pre-wrap;
 }
-.out.empty { color: var(--muted); }
+.out.empty { color: var(--muted); font-style: italic; }
 
-/* Diagram memori: peti (variabel), ransel (field struct), tali (pointer). Warna peti tetap pastel di semua tema. */
-.mem { border: 1px solid var(--border); border-radius: 8px; padding: 6px; background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.08)); }
+/* Diagram memori: peti (variabel), ransel (field struct), tali (pointer). */
+.mem { border: 1px solid var(--border); border-radius: var(--radius); padding: 6px; background: var(--surface); }
 .mem svg { display: block; }
 .mem-title { font: 600 11px var(--vscode-editor-font-family); fill: #fff8f0; }
 .mem-field { font: 11px var(--vscode-editor-font-family); fill: #4a3550; }
@@ -224,10 +404,10 @@ h2 {
   text-align: left;
   cursor: pointer;
 }
-.part:hover { background: var(--vscode-list-hoverBackground); }
+.part:hover { background: var(--surface-hover); }
 .part.on {
-  background: var(--vscode-list-activeSelectionBackground);
-  color: var(--vscode-list-activeSelectionForeground);
+  background: var(--vscode-list-activeSelectionBackground, var(--btn-bg));
+  color: var(--vscode-list-activeSelectionForeground, var(--btn-fg));
 }
 .part.empty { cursor: default; color: var(--muted); }
 .num { width: 1.6em; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); flex: none; }
@@ -259,139 +439,215 @@ h2 {
   padding: 3px 9px;
   border-radius: 999px;
   border: 1px solid var(--border);
-  background: var(--vscode-badge-background, transparent);
+  background: var(--vscode-badge-background, var(--surface));
   color: var(--vscode-badge-foreground, inherit);
   cursor: pointer;
 }
+.loop-chip:hover { filter: brightness(1.08); }
 .loop-chip[aria-current="true"] { outline: 2px solid var(--accent); outline-offset: 1px; }
 .loop-chip.ghost { border-style: dashed; opacity: 0.75; }
 
+/* ---------- Footer Kontrol (Kecepatan, Audio, Tema) ---------- */
 .controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
   padding-top: 10px;
   border-top: 1px solid var(--border);
 }
-.speed { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.ctrl-group { display: inline-flex; align-items: center; gap: 6px; }
+.speed {
+  display: inline-flex;
+  height: 26px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  overflow: hidden;
+}
 .speed button, .btn {
   font: inherit;
   font-size: 12px;
-  padding: 3px 10px;
   border: 0;
-  background: var(--vscode-button-secondaryBackground);
-  color: var(--vscode-button-secondaryForeground);
   cursor: pointer;
 }
+.speed button {
+  padding: 0 8px;
+  background: transparent;
+  color: var(--muted);
+  transition: background 0.12s, color 0.12s;
+}
 .speed button + button { border-left: 1px solid var(--border); }
-.speed button[aria-pressed="true"] { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
-.btn { border-radius: 6px; }
-.btn:hover, .speed button:hover { background: var(--vscode-button-secondaryHoverBackground); }
-.btn.tog[aria-pressed="false"] { opacity: 0.55; text-decoration: line-through; }
-.overlay .btn { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+.speed button:hover { background: var(--surface-hover); color: var(--vscode-foreground); }
+.speed button[aria-pressed="true"] { background: var(--btn-bg); color: var(--btn-fg); font-weight: 600; }
+
+.btn {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: var(--sec-bg);
+  color: var(--sec-fg);
+  border: 1px solid var(--border);
+}
+.btn:hover { background: var(--sec-hover); }
+.btn.primary { background: var(--btn-bg); color: var(--btn-fg); border-color: transparent; }
+.btn.primary:hover { filter: brightness(1.08); }
+
+.theme-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 6px 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--vscode-foreground);
+  font-size: 12px;
+}
+.theme-pick select {
+  font: inherit;
+  font-size: 12px;
+  padding: 2px 2px 2px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.theme-pick select option {
+  background: var(--vscode-dropdown-background, var(--vscode-editor-background));
+  color: var(--vscode-dropdown-foreground, var(--vscode-foreground));
+}
+.theme-pick select:focus { outline: none; }
+.theme-pick:focus-within { outline: 1px solid var(--accent); outline-offset: 0; }
+
 .hint { font-size: 12px; color: var(--muted); }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-@media (prefers-reduced-motion: reduce) { .hp { transition: none; } .var.changed, #outSection.fresh::before { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .hp, .grip, .icon-btn, .pill-btn { transition: none; }
+  .var.changed, #outSection.fresh::before { animation: none; }
+}
 
-/* Dialog rekam animasi (Fase 12a) */
-.rec-dialog { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(0, 0, 0, 0.45); padding: 16px; }
+/* ---------- Dialog Modal (Record & Race) ---------- */
+.rec-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(2px);
+  padding: 16px;
+}
 .rec-box {
   width: min(420px, 100%);
-  padding: 14px 16px;
-  border-radius: var(--radius);
+  padding: 16px;
+  border-radius: 10px;
   background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
   border: 1px solid var(--border);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
   display: grid;
-  gap: 10px;
+  gap: 12px;
 }
-.rec-box h2 { margin: 0; }
-.rec-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 12px; }
-.rec-row > span { min-width: 56px; color: var(--muted); }
-.rec-row label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.rec-box h2 { margin: 0; font-size: 13px; color: var(--vscode-foreground); letter-spacing: 0.04em; }
+.rec-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 12px; }
+.rec-row > span { min-width: 66px; color: var(--muted); }
 .rec-row input[type="text"] {
-  flex: 1; min-width: 0; padding: 4px 8px; border-radius: 6px;
+  flex: 1; min-width: 0; padding: 5px 8px; border-radius: 6px;
   border: 1px solid var(--vscode-input-border, var(--border));
-  background: var(--vscode-input-background); color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background, var(--surface));
+  color: var(--vscode-input-foreground, inherit);
 }
-.rec-note { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
-.rec-progress { height: 6px; border-radius: 3px; background: rgba(128, 128, 128, 0.25); overflow: hidden; }
-.rec-progress > div { height: 100%; width: 0; background: var(--vscode-button-background); transition: width 0.15s; }
-.rec-actions { display: flex; gap: 8px; justify-content: flex-end; }
-.btn.primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
-#tRec svg { fill: #e5534b; }
-
-/* Fase 12b: mode tebak + kartu penjelasan error */
-.icon-btn[aria-pressed="true"] { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
-.qcard, .errcard {
-  margin: 0;
-  padding: 10px 12px;
-  border-radius: 8px;
+.seg-choice { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.seg-choice label { position: relative; cursor: pointer; }
+.seg-choice input { position: absolute; opacity: 0; pointer-events: none; }
+.seg-choice span {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 6px;
   border: 1px solid var(--border);
-  background: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.1));
-  display: flex; flex-direction: column; gap: 8px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
 }
-.qcard { border-left: 4px solid var(--vscode-button-background); }
+.seg-choice input:checked + span {
+  background: var(--btn-bg);
+  color: var(--btn-fg);
+  border-color: transparent;
+}
+.seg-choice input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.rec-note { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
+.rec-progress { height: 6px; border-radius: 999px; background: rgba(128, 128, 128, 0.25); overflow: hidden; }
+.rec-progress > div { height: 100%; width: 0; background: var(--btn-bg); transition: width 0.15s; }
+.rec-actions { display: flex; gap: 8px; justify-content: flex-end; }
+
+/* ---------- Kartu Interaktif (Quiz, Error, Race) ---------- */
+.qcard, .errcard, .racecard {
+  margin: 0;
+  padding: 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--vscode-editorWidget-background, var(--surface));
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.qcard { border-left: 3px solid var(--btn-bg); }
 .q-head { display: flex; justify-content: space-between; align-items: center; font-size: 11px; letter-spacing: 0.08em; }
 .q-head span { color: #d4a72c; font-weight: 700; }
 .q-prompt { margin: 0; font-weight: 600; }
 .q-code {
-  font-family: var(--vscode-editor-font-family); font-size: var(--vscode-editor-font-size);
-  padding: 4px 8px; border-radius: 6px; overflow-wrap: anywhere;
+  font-family: var(--vscode-editor-font-family);
+  font-size: var(--vscode-editor-font-size);
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  overflow-wrap: anywhere;
   background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.15));
 }
 .q-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 6px; }
 .q-opt {
   display: flex; align-items: center; gap: 8px; text-align: left;
-  padding: 6px 10px; border-radius: 6px; cursor: pointer; font: inherit;
+  padding: 7px 10px; border-radius: 6px; cursor: pointer; font: inherit;
   border: 1px solid var(--border); color: inherit;
-  background: var(--vscode-button-secondaryBackground, rgba(128, 128, 128, 0.12));
+  background: var(--surface);
 }
 .q-opt b {
   flex: none; width: 20px; height: 20px; border-radius: 4px; display: grid; place-items: center; font-size: 11px;
   background: var(--vscode-badge-background, #4d4d4d); color: var(--vscode-badge-foreground, #fff);
 }
 .q-opt span { font-family: var(--vscode-editor-font-family); overflow-wrap: anywhere; }
-.q-opt:hover:not(:disabled) { background: var(--vscode-button-secondaryHoverBackground); }
-.q-opt:disabled { cursor: default; opacity: 0.6; }
+.q-opt:hover:not(:disabled) { background: var(--surface-hover); }
+.q-opt:disabled { cursor: default; opacity: 0.65; }
 .q-opt.right { opacity: 1; border-color: #3fb950; background: rgba(63, 185, 80, 0.18); }
 .q-opt.wrong { opacity: 1; border-color: #e5534b; background: rgba(229, 83, 75, 0.18); }
 .q-fb { margin: 0; }
 .q-fb.ok { color: #3fb950; }
 .q-fb.no { color: #e5534b; }
-.q-fb span { color: var(--vscode-descriptionForeground); font-family: var(--vscode-editor-font-family); font-size: 12px; }
+.q-fb span { color: var(--muted); font-family: var(--vscode-editor-font-family); font-size: 12px; }
 .q-actions { display: flex; gap: 6px; }
 .q-stars { margin: 0; font-size: 22px; letter-spacing: 4px; color: #d4a72c; }
-.errcard { border-left: 4px solid #e5534b; }
+
+.errcard { border-left: 3px solid #e5534b; }
 .errcard h3 { margin: 0; font-size: 13px; color: #e5534b; }
 .errcard p { margin: 0; }
 .errcard .hint { color: var(--vscode-foreground); }
-.errcard .src { font-family: var(--vscode-editor-font-family); font-size: 11px; color: var(--vscode-descriptionForeground); overflow-wrap: anywhere; }
+.errcard .src { font-family: var(--vscode-editor-font-family); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
 
-/* Fase 12c: lomba algoritma */
-.racecard {
-  margin: 0; padding: 10px 12px; border-radius: 8px; display: flex; flex-direction: column; gap: 8px;
-  border: 1px solid var(--border); border-left: 4px solid #3b82c4;
-  background: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.1));
-}
+.racecard { border-left: 3px solid #3b82c4; }
 .race-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; }
 .race-btns { display: flex; flex-wrap: wrap; gap: 4px; }
-.race-input { margin: 0; font-family: var(--vscode-editor-font-family); font-size: 12px; color: var(--vscode-descriptionForeground); overflow-wrap: anywhere; }
+.race-input { margin: 0; font-family: var(--vscode-editor-font-family); font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .race-result { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; }
-.race-lane { padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); font-size: 12px; }
+.race-lane { padding: 7px 9px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); font-size: 12px; }
 .race-lane b { display: block; font-family: var(--vscode-editor-font-family); }
 .race-lane.win { border-color: #3fb950; background: rgba(63, 185, 80, 0.12); }
 .racecard canvas { width: 100%; max-width: 560px; height: auto; }
-.race-note { margin: 0; font-size: 11px; color: var(--vscode-descriptionForeground); }
+.race-note { margin: 0; font-size: 11px; color: var(--muted); }
 .race-list { display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow: auto; font-size: 12px; }
-.race-list label { display: flex; gap: 6px; align-items: center; font-family: var(--vscode-editor-font-family); }
+.race-list label { display: flex; gap: 6px; align-items: center; font-family: var(--vscode-editor-font-family); padding: 2px 4px; border-radius: 4px; }
+.race-list label:hover { background: var(--surface-hover); }
 .race-lesson { grid-column: 1 / -1; font-size: 12px; color: var(--vscode-foreground); }
-
-/* Fase 13: pilihan tema latar */
-.theme-pick, .pixel-pick { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
-.theme-pick select {
-  font: inherit; padding: 2px 4px; border-radius: 6px;
-  background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground);
-  border: 1px solid var(--vscode-dropdown-border, var(--border));
-}

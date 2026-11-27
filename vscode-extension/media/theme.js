@@ -261,6 +261,13 @@
   const st = { name: 'day', pixel: true, clock: 0 };
   const cache = new Map();
 
+  const UI = {
+    day: { hudBg: 'rgba(255,248,251,0.88)', hudLine: '#f0bfd0', fg: '#4a3550', accent: '#c2457a', ok: '#237a4b', muted: '#8c5d78', canvasBg: '#fde3eb', panelBg: '#fff8fb', panelLine: '#e8b8cc' },
+    night: { hudBg: 'rgba(28,25,52,0.86)', hudLine: '#5c5591', fg: '#f4f0ff', accent: '#ff9ec2', ok: '#7fe3a8', muted: '#c6bee8', canvasBg: '#7f83cf', panelBg: '#272346', panelLine: '#5c5591' },
+    cave: { hudBg: 'rgba(46,35,34,0.86)', hudLine: '#8c7273', fg: '#fff4ec', accent: '#ffd27a', ok: '#8ee0a8', muted: '#d8c2ba', canvasBg: '#a9918f', panelBg: '#3e302e', panelLine: '#8c7273' },
+    beach: { hudBg: 'rgba(58,36,56,0.82)', hudLine: '#f4a992', fg: '#fff7ee', accent: '#ffe58f', ok: '#8ee0a8', muted: '#ffd9c2', canvasBg: '#f48fb1', panelBg: '#472d44', panelLine: '#f4a992' },
+  };
+
   function layer(spec, W, H, k, pixel) {
     const key = [st.name, pixel, spec.kind, spec.GY, W, H, k].join('|');
     let cv = cache.get(key);
@@ -312,6 +319,7 @@
   G.theme = {
     NAMES,
     label: name => (THEMES[name] || THEMES.day).label,
+    ui: () => UI[st.name] || UI.day,
     get name() { return st.name; },
     get pixel() { return st.pixel; },
     set(name, pixel) {

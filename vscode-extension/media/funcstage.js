@@ -74,6 +74,7 @@
       const ends = funcs.map(f => { const r = this.rowOf(f); return r.length ? r[r.length - 1].x + r[r.length - 1].w : X_TILES + 12; });
       this.exitX = Math.max(X_TILES + 18, ...ends) + 8;
       this.W = Math.max(192, this.exitX + 24, this.selfSize ? this.selfSize.w + 24 : 0);
+      this.exitX = this.W - 24; // lantai selebar dunia (fungsi pendek tidak menyisakan separuh kanan kosong)
       this.wallY = Math.max(96, this.groundY(floors - 1) + 12);
       this.H = this.wallY + (wallH || 0);
       this.world.width = this.W; this.world.height = this.H;
@@ -244,12 +245,12 @@
       P.drawBg(w, this.bg);
       const floors = v.stack && v.stack.length ? v.stack : [{ fn: this.block.name, block: this.block }];
 
-      if (this.off > 0) P.text(w, `+${this.off} FLOORS ABOVE`, X_TILES - 8, this.top + 2, '#b090c8');
+      if (this.off > 0) P.text(w, `+${this.off} FLOORS ABOVE`, X_TILES - 8, this.top + 2, '#7a5f98');
       floors.forEach((f, d) => {
         if (d < this.off) return;
         const gy = this.groundY(d);
         const active = d === v.d;
-        w.globalAlpha = active ? 1 : 0.45;
+        w.globalAlpha = active ? 1 : 0.6;
         // lantai
         P.rect(w, 2, gy, this.exitX + 12, 2, '#d7a2c9');
         P.rect(w, 2, gy + 2, this.exitX + 12, 2, '#efd3ea');
@@ -258,12 +259,12 @@
         P.rect(w, X_PIPE - 5, pipeTop, 10, gy - 22 - pipeTop, '#5a43a0');
         P.rect(w, X_PIPE - 4, pipeTop, 8, gy - 22 - pipeTop, '#b8a2ee');
         P.rect(w, X_PIPE - 6, gy - 24, 12, 3, '#5a43a0');
-        // label lantai: nama fungsi + argumen
-        const label = `${d}. ${f.fn || ''}(${f.args || ''})`.toUpperCase().slice(0, 34);
-        P.text(w, label, X_TILES - 8, gy - 21, active ? '#5a43a0' : '#b090c8');
+        // label lantai: nama fungsi + argumen persis seperti di kode, selebar dunia
+        const label = P.fit(`${d}. ${f.fn || ''}(${f.args || ''})`, Math.floor((this.W - X_TILES + 4) / 4));
+        P.text(w, label, X_TILES - 8, gy - 21, active ? '#5a43a0' : '#7a5f98');
         // ubin isi fungsi
         const body = f.block && f.block.body ? f.block.body : [];
-        if (!body.length) P.text(w, f.block ? 'EMPTY' : 'OUTER FUNCTION', X_TILES - 6, gy - 7, '#c58ba3');
+        if (!body.length) P.text(w, f.block ? 'EMPTY' : 'OUTER FUNCTION', X_TILES - 6, gy - 7, '#9a5f7c');
         const row = this.rowOf(f.block);
         body.forEach((n, j) => {
           const hit = active && v.act === 'hit' && v.tile === j;
@@ -295,17 +296,17 @@
       this.drawSelf(w, v, a);
 
       const jump = v.act === 'hit' && v.tile >= 0 ? Math.round(Math.sin(Math.PI * a) * 8) : 0;
-      P.drawGopher(w, pos.x, pos.y - jump, face, walking ? Math.floor(now / 140) % 2 : 0, alpha);
+      P.drawGopher(w, pos.x, pos.y - jump, face, walking ? Math.floor(now / 140) % 2 : 0, alpha, pos.y);
 
       for (const p of this.parts) P.rect(w, Math.round(p.x), Math.round(p.y), 1, 1, p.col);
 
       // seluruh dunia terlihat (tanpa kamera); HUD di pojok kiri atas
       const ox = 0, oy = 0;
       const s = v.step || {};
-      P.rect(w, ox, oy, this.W, 16, 'rgba(255,248,251,0.75)');
-      P.text(w, `${this.block.id} ${(this.block.name || 'FUNCTION').toUpperCase()}`, ox + 4, oy + 3, P.INK);
-      P.text(w, `CALL STACK ${floors.length}`, ox + 4, oy + 10, '#c2457a');
-      if (s.return != null && v.act === 'return') P.text(w, `RETURN ${String(s.return).slice(0, 12)}`, ox + 80, oy + 10, '#2f8a5c');
+      const u = P.hudBar(w, this.W, 17);
+      P.text(w, `${this.block.id} ${this.block.name ? this.block.name + '()' : 'FUNCTION'}`, ox + 4, oy + 3, u.fg);
+      P.text(w, `CALL STACK ${floors.length}`, ox + 4, oy + 10, u.accent);
+      if (s.return != null && v.act === 'return') P.text(w, `RETURN ${String(s.return).slice(0, 12)}`, ox + 80, oy + 10, u.ok);
       P.present(this.ctx, this.cv, this.world, this.W, this.H);
       if (v.act === 'panic' && a > 0.2) {
         const img = P.stamp('PANIC!', '#d9467c'), S = this.cv.__k || 4;

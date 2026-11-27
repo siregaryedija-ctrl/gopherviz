@@ -370,20 +370,17 @@
       for (const pt of this.parts) P.rect(w, Math.round(pt.x), Math.round(pt.y), 1, 1, pt.col);
 
       // HUD
-      P.rect(w, 0, 0, this.W, 17, 'rgba(255,248,251,0.8)');
+      const u = P.hudBar(w, this.W, 17);
       const total = this.openCells;
-      P.text(w, `${bfs ? 'BFS' : 'DFS'} MAZE ${this.R}x${this.C}`, 4, 3, P.INK);
+      P.text(w, `${bfs ? 'BFS' : 'DFS'} MAZE ${this.R}x${this.C}`, 4, 3, u.fg);
       let info = `VISITED ${v.seen.size}/${total}`;
       if (v.front.size) info += `  ${bfs ? 'QUEUE' : 'STACK'} ${v.front.size}`;
       if (v.back && !last) info += `  BACKTRACK ${v.back}`;
       else if (v.dead.size && !pathOn) info += `  DEAD END ${v.dead.size}`;
       if (pathOn) info += `  DISTANCE ${this.path.length - 1}`;
-      P.text(w, P.fit(info, Math.floor((this.W - 8) / 4)), 4, 10, '#c2457a');
+      P.text(w, P.fit(info, Math.floor((this.W - 8) / 4)), 4, 10, u.accent);
       const code = (v.step.note || '').replace(/ → .*$/, '');
-      if (code) {
-        P.rect(w, 0, this.H - 10, this.W, 10, 'rgba(255,248,251,0.85)');
-        P.text(w, P.fit('> ' + code, Math.floor((this.W - 8) / 4)), 4, this.H - 8, P.INK);
-      }
+      if (code) P.codeBar(w, this.W, this.H, '> ' + code, 0, u.fg);
       if (last && v.step.reason !== 'panic') {
         const img = P.stamp(pathOn ? 'FOUND!' : 'DONE!', '#2f8a5c');
         w.drawImage(img, Math.round(this.W - img.width * 2 - 4), 2, img.width * 2, img.height * 2);

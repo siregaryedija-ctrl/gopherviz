@@ -5,7 +5,7 @@
   'use strict';
   const P = G.pixel;
 
-  const VIEW = 192, H = 96, GY = 76;
+  const VIEW = 192, H = 104, GY = 76;
   const SLOT_MIN = 18, SLOT_MAX = 32;
   // Mode pencarian: nama variabel penunjuk batas kiri/kanan (binary/interpolation search) dan
   // penunjuk lain (mid, pos, step, ...). Hanya tampil bila nilainya indeks yang sah.
@@ -484,7 +484,7 @@
       const done = last && st.phase === 'exit' && st.reason !== 'panic';
       P.drawBg(w, this.bg);
 
-      for (let k = 0; k < s.order.length; k++) P.textCenter(w, String(k), this.slotX(k), GY + 4, '#d9a0b6');
+      for (let k = 0; k < s.order.length; k++) P.textCenter(w, String(k), this.slotX(k), GY + 4, '#9a5f7c');
       // penunjuk indeks (I, J, ...) di bawah nomor indeks
       const stack = {};
       for (const p of s.ptr) {
@@ -596,15 +596,15 @@
       }
       for (const p of this.parts) P.rect(w, Math.round(p.x), Math.round(p.y), p.s, p.s, p.col);
       if (this.sort) { // HUD: nama algoritma + jumlah perbandingan dan pertukaran
-        P.rect(w, 0, 0, this.worldW, 16, 'rgba(255,248,251,0.75)');
-        P.text(w, this.sort.title, 4, 3, P.INK);
+        const u = P.hudBar(w, this.worldW, 17);
+        P.text(w, this.sort.title, 4, 3, u.fg);
         const moves = this.sort.kind === 'insertion' ? `SHIFT ${s.setCount}` : this.sort.kind === 'merge' ? `WRITE ${s.setCount}` : `SWAP ${s.swpCount}`;
-        P.text(w, `COMPARE ${s.cmpCount}  ${moves}`, 4, 10, '#c2457a');
+        P.text(w, `COMPARE ${s.cmpCount}  ${moves}`, 4, 10, u.accent);
       }
       if (this.search) { // HUD: nilai yang dicari dan jumlah elemen yang sudah dicek
-        P.rect(w, 0, 0, this.worldW, 16, 'rgba(255,248,251,0.75)');
-        P.text(w, s.target != null ? `FIND ${String(s.target).slice(0, 10)}` : 'FIND', 4, 3, P.INK);
-        P.text(w, `CHECK ${s.checks}`, 4, 10, '#c2457a');
+        const u = P.hudBar(w, this.worldW, 17);
+        P.text(w, s.target != null ? `FIND ${String(s.target).slice(0, 10)}` : 'FIND', 4, 3, u.fg);
+        P.text(w, `CHECK ${s.checks}`, 4, 10, u.accent);
       }
 
       this.present(s);
@@ -696,6 +696,26 @@
         w.globalAlpha = 1;
       }
 
+      // satu baris kandidat: indeks asli di bawah setiap kubus, dan penunjuk (lo/mid/hi) di bawah indeksnya,
+      // supaya "lo 5 mid 7 hi 9" di HUD bisa dicocokkan dengan kubusnya
+      if (A.rows === 1 && B.rows === 1) {
+        const ptrAt = new Map();
+        for (const q of s.ptr) ptrAt.set(q.k, (ptrAt.has(q.k) ? ptrAt.get(q.k) + '/' : '') + q.name);
+        for (const it of items) {
+          if (it.alpha <= 0.3) continue;
+          const sz = Math.round(it.s), cx = Math.round(it.x) + sz / 2, y = Math.round(it.y) + sz + 3;
+          w.globalAlpha = it.alpha;
+          P.textCenter(w, String(it.k), cx, y, '#9a5f7c');
+          const name = ptrAt.get(it.k);
+          if (name) {
+            const lbl = P.fit(name, Math.max(3, Math.floor((sz + 4) / 4)));
+            P.rect(w, Math.round(cx), y + 6, 1, 2, '#c2457a');
+            P.tag(w, lbl, Math.round(cx - P.textW(lbl) / 2), y + 10, '#c2457a', '#fde2ec');
+          }
+          w.globalAlpha = 1;
+        }
+      }
+
       // garis potong bersinar di batas antara yang tersisa dan yang dibuang (posisi grid lama)
       const glow = P.clamp((t - 0.45) / 0.08, 0, 1) * (1 - zoom);
       if (glow > 0 && s.alive.length < s.aliveBefore.length && s.alive.length) {
@@ -719,9 +739,10 @@
         const fresh = s.foundBefore !== found;
         const drop = fresh ? P.clamp((t - 0.5) / 0.4, 0, 1) : 1;
         const sz = Math.round(fi.s), dd = Math.round(fi.d);
-        const gy = Math.round(fi.y) - Math.ceil(dd / 2) - 1 - Math.round((1 - P.bounce(drop)) * 60) - (drop >= 1 ? Math.round(Math.abs(Math.sin(now / 150)) * 3) : 0);
+        const top = Math.round(fi.y) - Math.ceil(dd / 2) - 1;
+        const gy = top - Math.round((1 - P.bounce(drop)) * 60) - (drop >= 1 ? Math.round(Math.abs(Math.sin(now / 150)) * 3) : 0);
         if (drop > 0) {
-          const head = P.drawGopher(w, Math.round(fi.x) + (sz + dd) / 2, gy, 'happy', 0, P.clamp(drop * 4, 0, 1));
+          const head = P.drawGopher(w, Math.round(fi.x) + (sz + dd) / 2, gy, 'happy', 0, P.clamp(drop * 4, 0, 1), top);
           if (drop >= 1) this.star(w, Math.round(fi.x) + (sz + dd) / 2, head - 9 - (Math.floor(now / 250) % 2));
         }
       }
@@ -747,11 +768,11 @@
       for (const p of this.parts) P.rect(w, Math.round(p.x), Math.round(p.y), p.s, p.s, p.col);
 
       // HUD: target, jumlah cek, sisa kandidat, penunjuk (lo/mid/hi, i)
-      P.rect(w, 0, 0, W, 17, 'rgba(255,248,251,0.8)');
-      P.text(w, s.target != null ? `FIND ${String(s.target).slice(0, 10)}` : 'FIND', 4, 3, P.INK);
+      const u = P.hudBar(w, W, 17);
+      P.text(w, s.target != null ? `FIND ${String(s.target).slice(0, 10)}` : 'FIND', 4, 3, u.fg);
       let hud = `CHECK ${s.checks}  LEFT ${s.alive.length}`;
       for (const q of s.ptr.slice(0, 4)) hud += `  ${q.name.slice(0, 4)} ${q.k}`;
-      P.text(w, hud, 4, 10, '#c2457a');
+      P.text(w, hud, 4, 10, u.accent);
       let label = null, col = '#2f8a5c';
       if (st.reason === 'panic') { label = 'PANIC!'; col = '#d9467c'; }
       else if (done) { label = !this.eqSearch ? 'DONE!' : s.found >= 0 ? 'FOUND!' : 'NOT FOUND'; if (this.eqSearch && s.found < 0) col = '#d9467c'; }

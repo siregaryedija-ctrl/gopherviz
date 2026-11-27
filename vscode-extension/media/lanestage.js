@@ -144,7 +144,7 @@
         if (v.act === 'panic') face = 'shock';
         if (running && v.act === 'recv' && t > 0.6) face = 'happy';
         const hop = running && (v.act === 'send') ? Math.round(Math.sin(Math.PI * P.clamp(t * 2, 0, 1)) * 4) : 0;
-        const head = P.drawGopher(w, X_GOPHER, gy - hop, face, running ? Math.floor(now / 140) % 2 : 0, alpha);
+        const head = P.drawGopher(w, X_GOPHER, gy - hop, face, running ? Math.floor(now / 140) % 2 : 0, alpha, gy);
         if (g.state === 'menunggu') P.bubble(w, X_GOPHER, head - 13 + (Math.floor(now / 300) % 2 ? -1 : 0), '.', P.INK);
         if (g.state === 'tidur') P.text(w, Math.floor(now / 400) % 2 ? 'Z' : 'Z Z', X_GOPHER + 7, head - 6, '#7a6aa8');
         if (g.state === 'selesai') {
@@ -153,9 +153,9 @@
         }
         // status + nama fungsi goroutine
         const label = STATE[g.state] || g.state.toUpperCase();
-        P.text(w, label, X_GOPHER + 12, gy - 13, running ? '#c2457a' : '#9a7f8f');
-        const name = g.id === 1 ? 'MAIN' : String(g.name).replace(/\(.*$/, '()');
-        P.text(w, name.slice(0, 14), X_GOPHER + 12, gy - 6, '#b48aa0');
+        P.text(w, label, X_GOPHER + 12, gy - 13, running ? '#c2457a' : '#7d6272');
+        const name = g.id === 1 ? 'main()' : String(g.name).replace(/\(.*$/, '()');
+        P.text(w, name.slice(0, 14), X_GOPHER + 12, gy - 6, '#8a6080');
       });
 
       // ---------- pipa channel ----------
@@ -166,7 +166,7 @@
         const py = this.pipeY(j);
         const slots = Math.max(1, Math.min(c.cap || 1, 8));
         const pw = Math.max(slots, Math.min(c.items.length, 8)) * SLOT + 4;
-        P.text(w, `${c.name || c.id}${c.cap ? ' [' + c.cap + ']' : ''}${c.closed ? ' X' : ''}`, X_PIPE, py - 7, c.closed ? '#9a7f8f' : P.INK);
+        P.text(w, `${c.name || c.id}${c.cap ? ' [' + c.cap + ']' : ''}${c.closed ? ' X' : ''}`, X_PIPE, py - 7, c.closed ? '#7d6272' : P.INK);
         // badan pipa
         P.box(w, X_PIPE, py, pw, 12, c.closed ? '#d9cfd6' : '#bfe7c9', P.INK);
         P.rect(w, X_PIPE + 1, py + 1, pw - 2, 2, c.closed ? '#eee8ec' : '#e2f6e7');
@@ -207,8 +207,9 @@
       // seluruh dunia terlihat (tanpa kamera); HUD di pojok kiri atas
       const ox = 0, oy = 0;
       const alive = v.gs.filter(g => g.state !== 'selesai').length;
-      P.box(w, ox + 2, oy + 2, P.textW(`GOROUTINE ${alive}/${v.gs.length}`) + 4, 9, '#fff8fb', P.INK);
-      P.text(w, `GOROUTINE ${alive}/${v.gs.length}`, ox + 4, oy + 4, P.INK);
+      const u = P.hudBar(w, this.W, 17);
+      P.text(w, 'GOROUTINES', ox + 4, oy + 3, u.fg);
+      P.text(w, `ALIVE ${alive}/${v.gs.length}`, ox + 4, oy + 10, u.accent);
       P.present(this.ctx, this.cv, this.world, this.W, this.H);
       if (v.act === 'panic' && t > 0.1) {
         const img = P.stamp(/deadlock/.test(v.step.note || '') ? 'DEADLOCK!' : 'PANIC!', '#d9467c'), S = this.cv.__k || 4;

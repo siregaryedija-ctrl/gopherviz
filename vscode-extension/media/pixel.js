@@ -115,6 +115,15 @@
     }
   }
   const textCenter = (c, s, cx, y, col) => text(c, s, Math.round(cx - textW(s) / 2), y, col);
+  /** Teks berlatar terang (label di atas langit/laut tema apa pun tetap terbaca); mengembalikan lebarnya. */
+  function tag(c, s, x, y, col, fill) {
+    const w = textW(s) + 6, a = c.globalAlpha;
+    c.globalAlpha = a * 0.88;
+    box(c, x - 3, y - 2, w, 9, fill || '#fff8fb', fill || '#fff8fb');
+    c.globalAlpha = a;
+    text(c, s, x, y, col);
+    return w;
+  }
   /** Teks satu baris (huruf besar/kecil dipertahankan), dipotong ".." bila lebih dari max karakter. */
   function fit(s, max) {
     s = [...String(s)].map(ch => (FONT[ch.toUpperCase()] || ch > ' ' ? ch : ch === '\t' ? ' ' : '')).join('').replace(/\s+/g, ' ').trim();
@@ -227,6 +236,7 @@
 
   /** Gambar latar panggung setiap frame: tema (bergerak) di bawah isi canvas latar. */
   function drawBg(w, bg) {
+    w.canvas.__focusX = null;
     const dst = w.canvas.__texts;
     if (dst) dst.length = 0; // latar = awal frame: teks frame sebelumnya yang belum dipresent dibuang
     if (G.theme) G.theme.drawBg(w, bg);
@@ -255,6 +265,28 @@
     return points[points.length - 1];
   }
 
+  const DEFAULT_UI = {
+    hudBg: 'rgba(255,248,251,0.88)', hudLine: '#f0bfd0', fg: '#4a3550', accent: '#c2457a',
+    ok: '#237a4b', muted: '#8c5d78', canvasBg: '#fde3eb', panelBg: '#fff8fb', panelLine: '#e8b8cc',
+  };
+  const ui = () => (G.theme && G.theme.ui ? G.theme.ui() : DEFAULT_UI);
+
+  function hudBar(w, W, h) {
+    const u = ui();
+    rect(w, 0, 0, W, h, u.hudBg);
+    rect(w, 0, h - 1, W, 1, u.hudLine);
+    return u;
+  }
+
+  function codeBar(w, W, H, s, rowOffset, col) {
+    const u = ui();
+    const y = H - 10 - (rowOffset || 0) * 10;
+    rect(w, 0, y, W, 10, u.hudBg);
+    rect(w, 0, y, W, 1, u.hudLine);
+    if (s) text(w, fit(s, Math.floor((W - 8) / 4)), 4, y + 2, col || u.fg);
+    return u;
+  }
+
   /**
    * Menampilkan SELURUH dunia (worldW x worldH piksel dunia) di canvas, tanpa kamera yang menggeser
    * (keputusan user 2026-10-07: seluruh struktur harus terlihat). Ukuran canvas mengikuti bentuk
@@ -274,10 +306,11 @@
     ctx.imageSmoothingEnabled = false;
     // tema mode halus: latar beresolusi penuh di bawah dunia (dunia transparan di bagian latar)
     if (!(G.theme && G.theme.underlay(ctx, world, worldW, worldH, k))) {
-      ctx.fillStyle = '#fde3eb';
+      ctx.fillStyle = ui().canvasBg;
       ctx.fillRect(0, 0, cw, ch);
     }
     ctx.drawImage(world, 0, 0, worldW, worldH, 0, 0, cw, ch);
+    canvas.__focusX = world.__focusX != null ? world.__focusX : null;
     flushTexts(ctx, world, k, 0, 0, 1);
     return k;
   }
@@ -358,11 +391,23 @@
     ctx.setTransform(m.a * k, m.b * k, m.c * k, m.d * k, ox + m.e * k, oy + m.f * k);
     ctx.globalAlpha = t.a * alpha;
     ctx.fillStyle = t.col;
-    ctx.font = `bold ${7.4 * t.size}px ${MONO}`;
-    const want = textW(t.s) * t.size * 1.06, got = ctx.measureText(t.s).width;
-    ctx.translate(t.x, t.y + 5 * t.size);
-    if (got > want && got > 0) ctx.scale(want / got, 1); // teks yang lebih lebar dari kotaknya dipadatkan
-    ctx.fillText(t.s, 0, 0);
+    ctx.font = `bold ${6.8 * t.size}px ${MONO}`;
+    const want = textW(t.s) * t.size * 1.06;
+    ctx.translate(t.x, t.y + 4.9 * t.size);
+    const tail = /[✓✗]$/.test(t.s) ? t.s.slice(-1) : '';
+    const main = tail ? t.s.slice(0, -1) : t.s;
+    const mainW = main ? ctx.measureText(main).width : 0;
+    const tailW = tail ? ctx.measureText(tail).width * 0.86 : 0;
+    const got = mainW + tailW;
+    if (got > want && got > 0) ctx.scale(Math.max(0.82, want / got), 1);
+    if (main) ctx.fillText(main, 0, 0);
+    if (tail) {
+      ctx.save();
+      ctx.translate(mainW, -0.3 * t.size);
+      ctx.scale(0.86, 0.86);
+      ctx.fillText(tail, 0, 0);
+      ctx.restore();
+    }
   }
 
   /** Teks halus t di transform ctx sekarang (untuk perekam). */
@@ -418,13 +463,27 @@
   /** Aktifkan teks halus untuk canvas (dunia panggung yang dipresent, adegan error). */
   const smoothText = cv => { if (!cv.__texts) cv.__texts = []; return cv; };
 
-  /** Gopher biru berdiri dengan kaki di groundY. Mengembalikan y kepala. */
-  function drawGopher(c, x, groundY, face, step, alpha) {
+  /**
+   * Gopher biru berdiri dengan kaki di groundY. Mengembalikan y kepala. floorY = tanah di bawahnya saat
+   * melompat (bayangan tetap di tanah dan mengecil makin tinggi lompatannya).
+   */
+  function drawGopher(c, x, groundY, face, step, alpha, floorY) {
+    if (c.canvas && c.canvas.width > 0) c.canvas.__focusX = clamp(x / c.canvas.width, 0, 1);
     const spr = gopher(2, face || 'idle', step || 0);
-    c.globalAlpha = clamp(alpha == null ? 1 : alpha, 0, 1);
+    const a = clamp(alpha == null ? 1 : alpha, 0, 1);
+    shadow(c, x, floorY == null ? groundY : floorY, (floorY == null ? 0 : floorY - groundY), a);
+    c.globalAlpha = a;
     c.drawImage(spr, Math.round(x - 8), Math.round(groundY + 2 - spr.height));
     c.globalAlpha = 1;
     return Math.round(groundY + 2 - spr.height);
+  }
+
+  /** Bayangan lonjong di tanah (x = tengah, y = garis tanah); h = tinggi lompatan di atasnya. */
+  function shadow(c, x, y, h, alpha) {
+    const rx = Math.max(2, 6 - Math.round(Math.max(0, h) / 5));
+    c.globalAlpha = 0.16 * alpha;
+    ell(c, Math.round(x), Math.round(y) + 2, rx, 1, '#4a3550');
+    c.globalAlpha = 1;
   }
 
   /** Langit saja (dunia yang tingginya bervariasi menggambar lantainya sendiri). */
@@ -451,11 +510,12 @@
     c.globalAlpha = 1;
   }
 
-  const KEYWORD = { 'break': 'BREAK', 'continue': 'CONTINUE', 'return': 'RETURN', 'goto': 'GOTO' };
+  const KEYWORD = { 'break': 'break', 'continue': 'continue', 'return': 'return', 'goto': 'goto' };
 
   /**
    * Label ubin isi blok (cabang if, fungsi) = nama perintahnya (keputusan user 2026-10-08: nomor 1, 2 tidak jelas):
-   * kata kunci (BREAK, RETURN), variabel yang diubah (X=, COUNT+=), atau fungsi yang dipanggil (PRINT).
+   * kata kunci (break, return), variabel yang diubah (x=, count+=), atau fungsi yang dipanggil (print), ditulis
+   * seperti di kode.
    */
   function stmtLabel(n) {
     if (KEYWORD[n.kind]) return KEYWORD[n.kind];
@@ -555,8 +615,8 @@
   }
 
   G.pixel = {
-    INK, VCOL, clamp, lerp, ease, bounce, mix, gopher, text, textW, textCenter, fit, smoothText, flushTexts, drawText, panicWord, stopKind: null,
+    INK, VCOL, ui, hudBar, codeBar, clamp, lerp, ease, bounce, mix, gopher, text, textW, textCenter, tag, fit, smoothText, flushTexts, drawText, panicWord, stopKind: null,
     disc, ell, rect, box, dashedBox, dashedLine, bubble, stamp, paintWorld,
-    along, present, drawGopher, paintSky, drawBg, tile, nodeAt, NODE_COL, wallLabel, wallLayout, drawWall, cube, cubeDepth, stmtLabel, tileRow, labelTile,
+    along, present, drawGopher, shadow, paintSky, drawBg, tile, nodeAt, NODE_COL, wallLabel, wallLayout, drawWall, cube, cubeDepth, stmtLabel, tileRow, labelTile,
   };
 })(window.GV = window.GV || {});

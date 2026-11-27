@@ -356,18 +356,20 @@
       const wf = Math.hypot(v.pos.x - v.from.x, v.pos.y - v.from.y) > 2 ? 0.3 : 0;
       const u = wf ? P.clamp(t / wf, 0, 1) : 1;
       const gx = P.lerp(v.from.x, v.pos.x, P.ease(u));
-      const gy = P.lerp(v.from.y, v.pos.y, P.ease(u)) - (u < 1 ? Math.round(Math.sin(Math.PI * u) * 12) : 0);
+      const floor = P.lerp(v.from.y, v.pos.y, P.ease(u)), gy = floor - (u < 1 ? Math.round(Math.sin(Math.PI * u) * 12) : 0);
       let face = now % 3400 < 130 ? 'blink' : 'idle';
       if (v.act === 'call' || v.born.length) face = 'happy';
       if (Object.keys(v.changed).length && flashOn) face = 'happy';
       if (v.act === 'panic') face = 'shock';
-      const head = P.drawGopher(w, gx, gy, face, u < 1 ? Math.floor(now / 120) % 2 : 0);
+      const head = P.drawGopher(w, gx, gy, face, u < 1 ? Math.floor(now / 120) % 2 : 0, 1, floor);
 
       // balon method yang dipanggil / koin nilai return
       if (v.act === 'call' && t > 0.15) {
         // di atas atap rumah self (bukan di kepala Gopher, supaya kamar tidak tertutup)
         const name = (s.func || '').split('.').pop();
-        const txt = P.fit(`${name}(${s.args || ''})`, 22), bw = P.textW(txt) + 6;
+        // argumen panjang tidak dipotong di tengah: balon cukup nama method, kode lengkapnya di baris bawah
+        const full = `${name}(${s.args || ''})`;
+        const txt = full.length <= 24 ? P.fit(full) : P.fit(name, 20) + '(…)', bw = P.textW(txt) + 6;
         const roofTop = where[v.self] ? where[v.self].top - 23 : head - 14;
         const bx = Math.round(P.clamp(gx - bw / 2, 2, this.W - bw - 2)), by = Math.max(TOP, roofTop);
         P.box(w, bx, by, bw, 9, '#ffffff', P.INK);
@@ -385,16 +387,13 @@
       for (const p of this.parts) P.rect(w, Math.round(p.x), Math.round(p.y), 1, 1, p.col);
 
       // HUD + kode yang sedang dijalankan
-      P.rect(w, 0, 0, this.W, 17, 'rgba(255,248,251,0.8)');
+      const ui = P.hudBar(w, this.W, 17);
       const id = this.block ? this.block.id : '';
-      P.text(w, `${id} CLASS ${P.fit(this.info.name, 16)}`, 4, 3, P.INK);
+      P.text(w, `${id} CLASS ${P.fit(this.info.name, 16)}`, 4, 3, ui.fg);
       const n = Object.keys(v.objs).length;
-      P.text(w, `OBJECT ${n}` + (v.self && v.act !== 'exit' ? `  SELF = ${P.fit((v.objs[v.self] || {}).name || 'new', 10)}` : ''), 4, 10, '#c2457a');
+      P.text(w, `OBJECT ${n}` + (v.self && v.act !== 'exit' ? `  SELF = ${P.fit((v.objs[v.self] || {}).name || 'new', 10)}` : ''), 4, 10, ui.accent);
       const code = (s.note || '').replace(/ → .*$/, '');
-      if (code) {
-        P.rect(w, 0, this.H - 10, this.W, 10, 'rgba(255,248,251,0.85)');
-        P.text(w, P.fit('> ' + code, Math.floor((this.W - 8) / 4)), 4, this.H - 8, P.INK);
-      }
+      if (code) P.codeBar(w, this.W, this.H, '> ' + code, 0, ui.fg);
       if (v.act === 'exit' && v.i === this.snaps.length - 1) {
         const img = P.stamp('DONE!', '#2f8a5c');
         w.drawImage(img, Math.round(this.W - img.width * 2 - 4), 2, img.width * 2, img.height * 2);

@@ -10,7 +10,7 @@
   const VIEW = 192;        // lebar pandang kamera (piksel dunia)
   const H = 96;            // tinggi dunia
   const GY = 78;           // garis tanah
-  const SEG = 26;          // jarak antar bagian level
+  const SEG = 30;          // jarak antar bagian level (label nama perintah di bawahnya maks. 6 huruf)
   const BLOCK_Y = 34;      // tepi atas blok di udara
   const WALK = 48;         // kecepatan jalan, piksel per detik
   const ITER = 3;          // contoh jumlah putaran di mode struktur
@@ -26,14 +26,21 @@
     bad: { fill: '#f6eef2', line: '#b07a92' },
   };
   const GROUND = {
-    break: { fill: '#7cc68b', hi: '#b5e6bf', line: '#2f6b3d', label: 'BREAK' },
-    continue: { fill: '#f7b779', hi: '#fbd7b0', line: '#a5622a', label: 'CONTINUE' },
-    return: { fill: '#f39a8a', hi: '#f8c3b9', line: '#9a3f33', label: 'RETURN' },
-    goto: { fill: '#c9b3d8', hi: '#e2d6eb', line: '#6b5280', label: 'GOTO' },
+    break: { fill: '#7cc68b', hi: '#b5e6bf', line: '#2f6b3d', label: 'break' },
+    continue: { fill: '#f7b779', hi: '#fbd7b0', line: '#a5622a', label: 'continue' },
+    return: { fill: '#f39a8a', hi: '#f8c3b9', line: '#9a3f33', label: 'return' },
+    goto: { fill: '#c9b3d8', hi: '#e2d6eb', line: '#6b5280', label: 'goto' },
     loop: { fill: '#b8a2ee', hi: '#d9cdf7', line: '#5a43a0', label: '' },
   };
   const GROUND_SOUND = { break: 'pipe', continue: 'boing', return: 'door', goto: 'warp', loop: 'warp' };
   const HIT_SOUND = { stmt: 'coin', if: 'blip', switch: 'blip', block: 'blip', empty: 'tok', bad: 'tok' };
+
+  // label di tanah sempit: semua perintah cetak (Println, printf, console.log, echo, cout) cukup "print"
+  const PRINTS = /^(print|println|printf|print_r|puts|log|echo|write|writeln|var_dump|cout)$/i;
+  const groundName = n => {
+    const s = P.stmtLabel(n);
+    return PRINTS.test(s) || /^\s*(std::)?cout\s*<</.test(n.text || '') ? 'print' : s;
+  };
 
   class Level {
     /**
@@ -127,7 +134,10 @@
       if (loop.body.length === 0) {
         add({ type: 'node', idx: 0, kind: 'empty', air: true, label: 'EMPTY' });
       } else {
-        loop.body.forEach((n, i) => add({ type: 'node', idx: i, kind: n.kind, ref: n.ref, air: AIR.has(n.kind), label: String(i + 1) }));
+        // balok di udara bernomor urut; di tanah di bawahnya nama perintahnya (print, sum+=). Pipa/pintu
+        // (break, return) sudah berlabel kata kuncinya di atasnya.
+        loop.body.forEach((n, i) => add({ type: 'node', idx: i, kind: n.kind, ref: n.ref, air: AIR.has(n.kind), label: String(i + 1),
+          name: AIR.has(n.kind) && n.kind !== 'empty' ? P.fit(groundName(n), 6) : '' }));
       }
       if (loop.kind === 'for3' && loop.header.post) add({ type: 'post', label: 'POST' });
       x += 6;
@@ -610,16 +620,17 @@
 
     drawHud(w, cx) {
       if (!this.loop) return;
+      const u = P.hudBar(w, this.worldW, 17);
       if (this.hud) {
-        P.text(w, this.hud.left, cx + 4, 3, P.INK);
-        if (this.hud.vars) P.text(w, this.hud.vars, cx + 4, 10, '#c2457a');
+        P.text(w, this.hud.left, cx + 4, 3, u.fg);
+        if (this.hud.vars) P.text(w, this.hud.vars, cx + 4, 10, u.accent);
       } else if (this.waiting) {
-        P.text(w, 'INCOMPLETE', cx + 4, 3, '#c2457a');
+        P.text(w, 'INCOMPLETE', cx + 4, 3, u.accent);
       } else {
         const it = this.loop.kind === 'infinite' ? 'ROUND ' + this.iter : 'ROUND ' + Math.min(this.iter, ITER);
-        P.text(w, it, cx + 4, 3, P.INK);
+        P.text(w, it, cx + 4, 3, u.fg);
       }
-      P.text(w, this.loop.id, this.worldW - 4 - P.textW(this.loop.id), 3, P.INK);
+      P.text(w, this.loop.id, this.worldW - 4 - P.textW(this.loop.id), 3, u.fg);
     }
 
     drawArrow(w, now) {
@@ -639,7 +650,8 @@
 
     labelFor(w, it, now) {
       const hl = this.activeItem === it;
-      P.textCenter(w, it.label, it.x, GY + 6, hl ? '#c2457a' : '#c58ba3');
+      const s = it.type === 'node' && it.name != null && it.kind !== 'empty' ? it.name : it.label;
+      if (s) P.textCenter(w, s, it.x, GY + 6, hl ? '#c2457a' : '#9a5f7c');
     }
 
     drawItem(w, it, now) {
@@ -753,10 +765,12 @@
     }
 
     drawGopher(w, now) {
+      if (this.worldW > 0) w.canvas.__focusX = P.clamp(this.gx / this.worldW, 0, 1);
       const step = this.walking ? Math.floor(now / 140) % 2 : 0;
       const spr = P.gopher(GOPHER_V, this.face, step);
       const bob = this.walking && step ? -1 : 0;
       const x = Math.round(this.gx - 8), y = GY + 2 - spr.height + Math.round(this.gy) + bob;
+      if (this.gy <= 2) P.shadow(w, this.gx, GY, -this.gy, P.clamp(this.alpha, 0, 1)); // tidak saat masuk pipa
       w.globalAlpha = P.clamp(this.alpha, 0, 1);
       w.drawImage(spr, x, y);
       w.globalAlpha = 1;

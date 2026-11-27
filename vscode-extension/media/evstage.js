@@ -7,9 +7,10 @@
   'use strict';
   const P = G.pixel;
 
-  const W = 300, H = 136;
+  const W = 340, H = 136;
   const SX = 10, SW = 74, SY0 = 122;     // call stack: kiri, dasar di SY0
-  const LX = 110, TW = 58, TH = 13;      // jalur tiket: mulai x, lebar & tinggi tiket
+  const LX = 110, TW = 70, TH = 13;      // jalur tiket: mulai x, lebar & tinggi tiket
+  const SLOTS = Math.floor((W - LX) / (TW + 4)); // tiket yang muat di satu jalur
   const MY = 38, TY = 88;                // y jalur microtask & timer
   const COL = { micro: '#f1d064', macro: '#8ec4f0', frame: '#b8a2ee' };
 
@@ -48,12 +49,11 @@
       P.box(c, SX - 3, 20, SW + 6, SY0 - 18, '#fff4f7', '#d7a2c9');
       P.textCenter(c, 'CALL STACK', SX + SW / 2, 23, '#5a43a0');
       // dua jalur tiket
-      for (const [y, label, col] of [[MY, 'MICROTASK  THEN / AWAIT', '#c27a12'], [TY, 'TIMER  SETTIMEOUT', '#2f6fa8']]) {
-        P.text(c, label, LX, y - 12, col);
+      for (const [y, label, col] of [[MY, 'MICROTASK QUEUE  .then / await', '#a8620a'], [TY, 'TIMER QUEUE  setTimeout', '#2a5f94']]) {
+        P.tag(c, label, LX, y - 19, col);
         P.rect(c, LX - 4, y + TH + 2, W - LX - 2, 3, '#8a7a92');
         for (let x = LX - 2; x < W - 6; x += 6) P.rect(c, x, y + TH + 3, 2, 1, '#cfc2d6');
       }
-      P.text(c, 'FRONT', LX - 4, TY + TH + 8, '#b090c8');
     }
 
     prepare(trace) {
@@ -99,7 +99,7 @@
       P.rect(w, x, y, TW, 1, P.mix(col, '#ffffff', 0.5));
       P.rect(w, x, y + TH - 1, TW, 1, P.mix(col, P.INK, 0.4));
       for (let k = 2; k < TH - 2; k += 2) P.rect(w, x + 3, y + k, 1, 1, P.mix(col, P.INK, 0.35)); // sobekan tiket
-      P.text(w, P.fit(shortLabel(label), 12), x + 6, y + 4, P.INK);
+      P.text(w, P.fit(shortLabel(label), Math.floor((TW - 8) / 4)), x + 6, y + 4, P.INK);
     }
 
     frame(w, k, name, alpha, dy) {
@@ -130,7 +130,9 @@
           if (fresh) x = P.lerp(W + 4, x, P.ease(P.clamp(t / 0.6, 0, 1)));
           if (x < W) this.ticket(w, x, y, label, col, fresh ? '#d9467c' : null);
         });
-        if (list.length > 4) P.text(w, `+${list.length - 4}`, W - 14, y + 4, P.INK);
+        // tiket terdepan (diambil berikutnya) diberi tanda NEXT
+        if (list.length && !(picked && list.length === 1)) P.tag(w, 'NEXT', LX + 3, y - 8, '#c2457a');
+        if (list.length > SLOTS) P.tag(w, `+${list.length - SLOTS}`, W - 14, y + 4, P.INK);
         if (picked && before.length) { // tiket terdepan: diangkat Gopher, dibawa ke call stack
           const e = P.ease(P.clamp(t / 0.7, 0, 1));
           const x = P.lerp(LX, SX + 18, e), yy = P.lerp(y, SY0 - 16, e) - Math.sin(Math.PI * e) * 24;
@@ -152,7 +154,7 @@
           this.frame(w, k, ps[k], 1 - t * 2, -t * 20); // keluar dari stack
         }
       }
-      if (!st.length) P.textCenter(w, 'EMPTY', SX + SW / 2, SY0 - 12, '#b090c8');
+      if (!st.length) P.textCenter(w, 'EMPTY', SX + SW / 2, SY0 - 12, '#8a6aa8');
 
       // Gopher = event loop: berdiri di antara call stack dan jalur tiket, ikut mengangkat tiket
       let gx = 96, gy = SY0;
@@ -168,10 +170,10 @@
 
       for (const p of this.parts) P.rect(w, Math.round(p.x), Math.round(p.y), 1, 1, p.col);
       // HUD
-      P.rect(w, 0, 0, W, 16, 'rgba(255,248,251,0.75)');
-      P.text(w, 'EVENT LOOP', 4, 3, P.INK);
+      const u = P.hudBar(w, W, 17);
+      P.text(w, 'EVENT LOOP', 4, 3, u.fg);
       const now2 = ev.task ? `TICKET: ${P.fit(ev.task, 34)}` : st.length ? `RUNNING: ${P.fit(st[st.length - 1], 30)}` : 'WAITING FOR A TICKET';
-      P.text(w, now2, 4, 10, '#c2457a');
+      P.text(w, now2, 4, 10, u.accent);
       P.present(this.ctx, this.cv, this.world, W, H);
     }
   }
