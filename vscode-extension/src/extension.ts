@@ -54,6 +54,7 @@ class Controller implements vscode.Disposable {
   private readonly results = new Map<string, UpdateResult>();
   private readonly focus = new Map<string, string | undefined>();
   private readonly seq = new Map<string, number>();
+  private globalSeq = 0; // naik tiap ada file/tab lain berubah agar trace lintas file ikut segar
   private readonly timers = new Map<string, NodeJS.Timeout>();
   private focusTimer?: NodeJS.Timeout;
   private traceTimer?: NodeJS.Timeout;
@@ -165,6 +166,7 @@ class Controller implements vscode.Disposable {
       this.editor = active;
       this.schedule(active.document, 0);
     }
+    this.syncOpenDocs();
     this.updateStatus();
   }
 
@@ -205,6 +207,7 @@ class Controller implements vscode.Disposable {
       this.setServerError(`${reason} (stopped ${CRASH_LIMIT} times within a minute)`);
     } else if (this.editor) {
       this.schedule(this.editor.document, 200);
+      this.syncOpenDocs();
     }
   }
 
@@ -231,12 +234,23 @@ class Controller implements vscode.Disposable {
     this.pushState();
     if (this.editor) {
       this.schedule(this.editor.document, 0);
+      this.syncOpenDocs();
     } else {
       await this.ensureClient();
+      this.syncOpenDocs();
     }
   }
 
   // ---------- sinkronisasi dokumen ----------
+
+  private syncOpenDocs(): void {
+    const activeDoc = this.editor?.document;
+    for (const doc of vscode.workspace.textDocuments) {
+      if (isSupported(doc) && doc.isDirty && doc !== activeDoc) {
+        this.schedule(doc, 0);
+      }
+    }
+  }
 
   private schedule(doc: vscode.TextDocument, delay: number): void {
     const uri = doc.uri.toString();
@@ -274,9 +288,19 @@ class Controller implements vscode.Disposable {
       if (this.seq.get(uri) !== n) {
         return; // sudah ada update yang lebih baru
       }
+      this.globalSeq++;
       this.results.set(uri, res);
       this.lens.sceneChanged(uri, res.scene);
-      this.setFocus(uri, res.focusBlock);
+      if (!this.editor || this.editor.document.uri.toString() === uri) {
+        this.setFocus(uri, res.focusBlock);
+      } else {
+        // Tab lain (mis. file helper di split-editor) diperbarui: segarkan trace editor aktif.
+        const activeUri = this.editor.document.uri.toString();
+        if (this.focus.get(activeUri)) {
+          clearTimeout(this.traceTimer);
+          this.traceTimer = setTimeout(() => void this.sendTrace(activeUri), TRACE_DELAY_MS);
+        }
+      }
     } catch (e) {
       this.output.appendLine(`update failed: ${errMsg(e)}`);
     }
@@ -324,7 +348,7 @@ class Controller implements vscode.Disposable {
     const input = this.inputs[uri] ?? { text: '', seed: 0 };
     const keyOf = () => {
       const inp = this.inputs[uri] ?? { text: '', seed: 0 };
-      return `${uri}|${this.seq.get(uri)}|${blockId}|${inp.seed}|${inp.text}`;
+      return `${uri}|${this.seq.get(uri)}|${this.globalSeq}|${blockId}|${inp.seed}|${inp.text}`;
     };
     const key = keyOf();
     if (key === this.traceKey) {
@@ -369,6 +393,7 @@ class Controller implements vscode.Disposable {
     if (!this.results.delete(uri)) {
       return;
     }
+    this.globalSeq++;
     this.focus.delete(uri);
     this.lens.forget(uri);
     clearTimeout(this.timers.get(uri));

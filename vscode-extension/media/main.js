@@ -475,11 +475,9 @@
     tp.stats = tr.steps.some(s => (s.ops || []).some(o => o.op === 'compare' || o.op === 'swap'));
     // Program dengan goroutine: jalur per goroutine + pipa channel, apa pun jenis blok fokusnya.
     const laneMode = tr.steps.some(s => s.gs) || (kind === 'func' && tr.steps.some(s => s.chans));
-    if (laneMode) $('explain').textContent = BLOCK_EXPLAIN.lanes;
     // DFS/BFS: simulator mengenali graf (daftar ketetanggaan) yang ditelusuri → panggung graf
     // fungsi yang memanggil (atau dipanggil dari) file lain: pulau + jembatan
     const islands = kind === 'func' && tr.files && tr.files.length > 1;
-    if (islands) $('explain').textContent = BLOCK_EXPLAIN.islands;
     // merge sort (atau quick sort) yang mengembalikan list baru di setiap rekursi: panggung belah-gabung
     const sortInfo = kind === 'func' && G.sorts ? G.sorts.detect(tr) : null;
     const mergeMode = !!(sortInfo && sortInfo.lists) && !laneMode && !islands;
@@ -487,8 +485,10 @@
     sqInfo = !mergeMode && !laneMode && !islands && kind !== 'class' && G.sq ? G.sq.detect(tr) : null;
     // JavaScript async: event loop tiga jalur (call stack, microtask, timer)
     const evMode = tr.steps.some(s => s.evloop && (s.evloop.micro.length || s.evloop.macro.length));
-    if (evMode) $('explain').textContent = BLOCK_EXPLAIN.evloop;
     tp.r = kind === 'class' ? classR : laneMode ? laneR : evMode ? evR : tr.tree ? treeR : tr.grid ? gridR : tr.graph ? graphR : islands ? islandR : mergeMode ? mergeR : sqInfo ? sqR : dataMode ? dataR : { loop: levelR, if: branchR, switch: branchR, func: funcR }[kind];
+    if (tp.r === laneR) $('explain').textContent = BLOCK_EXPLAIN.lanes;
+    else if (tp.r === evR) $('explain').textContent = BLOCK_EXPLAIN.evloop;
+    else if (tp.r === islandR) $('explain').textContent = BLOCK_EXPLAIN.islands;
     tp.p = withErrFx(tp.r);
     level.mode = 'trace'; // hentikan animasi struktur (dan suaranya) di belakang layar
     tp.trace = tr;
