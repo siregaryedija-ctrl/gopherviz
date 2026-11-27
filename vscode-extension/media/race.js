@@ -23,43 +23,79 @@
   /** Grafik garis jumlah operasi vs n untuk setiap peserta, di canvas biasa (tajam). */
   function drawChart(cv, sizes, runs, names) {
     const c = cv.getContext('2d');
-    const W = cv.width, H = cv.height, L = 52, R = 12, T = 14, B = 30;
+    const W = cv.width, H = cv.height, L = 54, R = 48, T = 16, B = 32;
     const css = getComputedStyle(document.body);
     const fg = css.getPropertyValue('--vscode-foreground').trim() || '#ccc';
     const muted = css.getPropertyValue('--vscode-descriptionForeground').trim() || '#999';
     c.clearRect(0, 0, W, H);
     const maxW = Math.max(1, ...runs.flatMap(r => r.work.filter(x => x > 0)));
-    const maxN = Math.max(...sizes);
-    const X = n => L + ((W - L - R) * n) / maxN, Y = w => H - B - ((H - T - B) * w) / maxW;
-    c.strokeStyle = muted; c.lineWidth = 1; c.globalAlpha = 0.5;
+    const X = j => L + 22 + ((W - L - R - 30) * j) / Math.max(1, sizes.length - 1);
+    const Y = w => H - B - ((H - T - B) * w) / maxW;
+
+    // garis bantu horizontal
+    c.save();
+    c.strokeStyle = muted; c.lineWidth = 1;
+    c.setLineDash([3, 3]);
+    for (const f of [0.25, 0.5, 0.75, 1]) {
+      const yy = Math.round(Y(maxW * f)) + 0.5;
+      c.globalAlpha = 0.22;
+      c.beginPath(); c.moveTo(L, yy); c.lineTo(W - R, yy); c.stroke();
+    }
+    c.setLineDash([]);
+    c.globalAlpha = 0.55;
     c.beginPath(); c.moveTo(L, T); c.lineTo(L, H - B); c.lineTo(W - R, H - B); c.stroke();
-    c.globalAlpha = 1;
+    c.restore();
+
     c.font = '11px var(--vscode-editor-font-family, monospace)';
     c.fillStyle = muted; c.textAlign = 'center';
-    for (const n of sizes) c.fillText(`n=${n}`, X(n), H - B + 14);
+    sizes.forEach((n, j) => c.fillText(`n=${n}`, X(j), H - B + 15));
     c.fillText('input size', (L + W - R) / 2, H - 4);
     c.textAlign = 'right';
     for (const f of [0, 0.5, 1]) c.fillText(String(Math.round(maxW * f)), L - 6, Y(maxW * f) + 4);
+
+    const endLabels = [];
     runs.forEach((r, k) => {
-      c.strokeStyle = c.fillStyle = COLS[k % COLS.length];
-      c.lineWidth = 2;
+      const col = COLS[k % COLS.length];
+      c.strokeStyle = c.fillStyle = col;
+      c.lineWidth = 2.5;
       c.beginPath();
-      let started = false;
+      let started = false, lastX = 0, lastY = 0, lastVal = 0;
       sizes.forEach((n, j) => {
         const w = r.work[j];
         if (w <= 0) return;
-        if (!started) { c.moveTo(X(n), Y(w)); started = true; } else c.lineTo(X(n), Y(w));
+        const px = X(j), py = Y(w);
+        if (!started) { c.moveTo(px, py); started = true; } else c.lineTo(px, py);
+        lastX = px; lastY = py; lastVal = w;
       });
       c.stroke();
-      sizes.forEach((n, j) => { if (r.work[j] > 0) c.fillRect(Math.round(X(n)) - 3, Math.round(Y(r.work[j])) - 3, 6, 6); });
+      sizes.forEach((n, j) => {
+        if (r.work[j] <= 0) return;
+        c.beginPath();
+        c.arc(X(j), Y(r.work[j]), 4, 0, Math.PI * 2);
+        c.fillStyle = col;
+        c.fill();
+        c.lineWidth = 1.5;
+        c.strokeStyle = fg;
+        c.stroke();
+      });
+      if (started) endLabels.push({ x: lastX + 8, y: lastY + 4, val: String(lastVal), col });
     });
+
+    if (endLabels.length === 2 && Math.abs(endLabels[0].y - endLabels[1].y) < 14) {
+      if (endLabels[0].y <= endLabels[1].y) { endLabels[0].y -= 6; endLabels[1].y += 6; }
+      else { endLabels[1].y -= 6; endLabels[0].y += 6; }
+    }
     c.textAlign = 'left';
-    c.fillStyle = fg;
+    for (const lb of endLabels) {
+      c.fillStyle = lb.col;
+      c.fillText(lb.val, lb.x, lb.y);
+    }
+
     names.forEach((nm, k) => {
       c.fillStyle = COLS[k % COLS.length];
-      c.fillRect(L + 8, T + 4 + k * 14, 8, 8);
+      c.fillRect(L + 10, T + 4 + k * 16, 9, 9);
       c.fillStyle = fg;
-      c.fillText(nm, L + 20, T + 12 + k * 14);
+      c.fillText(nm, L + 24, T + 12 + k * 16);
     });
   }
 
@@ -135,16 +171,17 @@
     finished() { return this.lanes.every(l => !l.st || l.done); }
 
     render() {
-      const n = this.lanes.length, LW = 720, GAP = 24, HEAD = 64, FOOT = 48;
+      const n = this.lanes.length, LW = 720, GAP = 24, HEAD = 76, FOOT = 48;
       // tinggi lajur mengikuti bentuk panggung tertinggi (dibatasi)
       let LH = 360;
       for (const l of this.lanes) if (l.st) LH = Math.max(LH, Math.min(720, Math.round((LW * l.cv.height) / l.cv.width)));
       const W = n * LW + (n - 1) * GAP, H = HEAD + LH + FOOT;
       if (this.cv.width !== W || this.cv.height !== H) { this.cv.width = W; this.cv.height = H; }
       const c = this.ctx;
+      const u = P && P.ui ? P.ui() : { canvasBg: '#fde3eb', panelBg: '#fff8fb', fg: '#4a3550', hudLine: '#f2c4d2' };
       c.setTransform(1, 0, 0, 1, 0, 0);
       c.imageSmoothingEnabled = false;
-      c.fillStyle = '#fde3eb';
+      c.fillStyle = u.canvasBg;
       c.fillRect(0, 0, W, H);
       const K = 4; // skala teks (1 satuan = 1 piksel dunia)
       const text = (s, x, y, col, center) => {
@@ -154,26 +191,26 @@
       const win = this.finished() ? this.winner() : null;
       this.lanes.forEach((l, k) => {
         const x0 = k * (LW + GAP);
-        // kepala lajur: nama + penghitung langkah
-        c.fillStyle = '#fff8fb'; c.fillRect(x0, 0, LW, HEAD - 4);
-        c.fillStyle = COLS[k % COLS.length]; c.fillRect(x0, HEAD - 8, LW, 4);
-        text(P.fit(l.name, 26), x0 + 12, 10, P.INK);
-        if (!l.st) { text(P.fit('FAILED: ' + l.failed, 34), x0 + 12, 36, '#d9467c'); return; }
+        // kepala lajur: nama + penghitung langkah + lencana pemenang di kanan (tidak menimpa kubus)
+        c.fillStyle = u.panelBg; c.fillRect(x0, 0, LW, HEAD - 6);
+        c.fillStyle = COLS[k % COLS.length]; c.fillRect(x0, HEAD - 6, LW, 4);
+        text(P.fit(l.name, 22), x0 + 14, 12, u.fg);
+        if (!l.st) { text(P.fit('FAILED: ' + l.failed, 34), x0 + 14, 42, '#d9467c'); return; }
         const i = Math.min(l.steps - 1, Math.floor(this.T / this.stepMs)), t = l.done ? 1 : (this.T / this.stepMs) % 1;
         l.st.render(i, t);
-        text(`STEPS ${l.done ? l.steps : i + 1}`, x0 + 12, 36, COLS[k % COLS.length]);
-        const lh = Math.min(LH, Math.round((LW * l.cv.height) / l.cv.width)), lw = Math.round((lh * l.cv.width) / l.cv.height);
-        c.drawImage(l.cv, x0 + Math.round((LW - lw) / 2), HEAD + Math.round((LH - lh) / 2), lw, lh);
-        // kaki: bilah kemajuan + bendera finis
-        const p = l.done ? 1 : Math.min(1, this.T / (l.steps * this.stepMs));
-        c.fillStyle = '#f2c4d2'; c.fillRect(x0, H - FOOT + 14, LW, 12);
-        c.fillStyle = COLS[k % COLS.length]; c.fillRect(x0, H - FOOT + 14, Math.round(LW * p), 12);
+        text(`STEPS ${l.done ? l.steps : i + 1}`, x0 + 14, 42, COLS[k % COLS.length]);
         if (l.done) {
           const place = this.finishOrder.indexOf(k) + 1;
           const label = win === k ? 'WINS!' : win === -1 ? 'TIE' : `FINISH #${place}`;
-          const img = P.stamp(label, win === k ? '#2f8a5c' : '#c2457a'), S = 5;
-          c.drawImage(img, x0 + Math.round(LW / 2 - (img.width * S) / 2), HEAD + 70, img.width * S, img.height * S);
+          const img = P.stamp(label, win === k ? '#2f8a5c' : '#c2457a'), S = 3;
+          c.drawImage(img, x0 + LW - img.width * S - 12, Math.round((HEAD - 6 - img.height * S) / 2), img.width * S, img.height * S);
         }
+        const lh = Math.min(LH, Math.round((LW * l.cv.height) / l.cv.width)), lw = Math.round((lh * l.cv.width) / l.cv.height);
+        c.drawImage(l.cv, x0 + Math.round((LW - lw) / 2), HEAD + Math.round((LH - lh) / 2), lw, lh);
+        // kaki: bilah kemajuan
+        const p = l.done ? 1 : Math.min(1, this.T / (l.steps * this.stepMs));
+        c.fillStyle = u.hudLine; c.fillRect(x0, H - FOOT + 16, LW, 10);
+        c.fillStyle = COLS[k % COLS.length]; c.fillRect(x0, H - FOOT + 16, Math.round(LW * p), 10);
       });
     }
   }
