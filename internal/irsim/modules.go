@@ -84,7 +84,11 @@ func (it *interp) loadModule(path string) *module {
 		return nil
 	}
 	name := project.Rel(filepath.Dir(it.focusMod.path), path)
-	res := lang.Analyze(it.lang, path, text)
+	fileLang := lang.Detect(path)
+	if fileLang == "" || (fileLang == "c" && it.lang == "cpp") {
+		fileLang = it.lang
+	}
+	res := lang.Analyze(fileLang, path, text)
 	if len(res.Diagnostics) > 0 {
 		it.warn(fmt.Sprintf("%s is incomplete or has errors (line %d), so its contents are not simulated", name, res.Diagnostics[0].Line))
 		return nil
@@ -143,16 +147,60 @@ func (it *interp) traceFiles(entry string) []string {
 
 // ---------- Python ----------
 
-// pyUserModule: import x → x.py atau x/__init__.py di folder modul pemanggil.
+func (it *interp) entryDir() string {
+	if it.entry != nil {
+		return filepath.Dir(it.entry.path)
+	}
+	return filepath.Dir(it.focusMod.path)
+}
+
+// pyUserModule: import x → x.py atau x/__init__.py di folder modul pemanggil (atau entry).
 func (it *interp) pyUserModule(name string) (Value, bool) {
 	if it.files == nil || name == "" || strings.HasPrefix(name, ".") {
 		return Value{}, false
 	}
+	if v, ok := it.pyUserModuleFrom(it.curDir(), name); ok {
+		return v, true
+	}
+	if ed := it.entryDir(); ed != "" && pathKey(ed) != pathKey(it.curDir()) {
+		return it.pyUserModuleFrom(ed, name)
+	}
+	return Value{}, false
+}
+
+// pyUserModuleFrom mencari modul Python relatif terhadap baseDir.
+func (it *interp) pyUserModuleFrom(baseDir, name string) (Value, bool) {
+	if it.files == nil || baseDir == "" || name == "" || strings.HasPrefix(name, ".") {
+		return Value{}, false
+	}
 	rel := strings.ReplaceAll(name, ".", "/")
 	for _, cand := range []string{rel + ".py", rel + "/__init__.py"} {
-		if m := it.loadModule(filepath.Join(it.curDir(), filepath.FromSlash(cand))); m != nil {
+		if m := it.loadModule(filepath.Join(baseDir, filepath.FromSlash(cand))); m != nil {
 			return it.pyRunModule(m, name), true
 		}
+	}
+	return Value{}, false
+}
+
+// pyRelativeBase menyelesaikan relative import (.x / ..x) dari folder modul saat ini.
+func (it *interp) pyRelativeBase(spec string) (baseDir string, rem string, ok bool) {
+	dots := 0
+	for dots < len(spec) && spec[dots] == '.' {
+		dots++
+	}
+	if dots == 0 {
+		return "", spec, false
+	}
+	dir := it.curDir()
+	for i := 1; i < dots; i++ {
+		dir = filepath.Dir(dir)
+	}
+	return dir, spec[dots:], true
+}
+
+func (it *interp) pyPkgInit(baseDir string) (Value, bool) {
+	if m := it.loadModule(filepath.Join(baseDir, "__init__.py")); m != nil {
+		return it.pyRunModule(m, filepath.Base(baseDir)), true
 	}
 	return Value{}, false
 }
@@ -194,24 +242,32 @@ func (it *interp) syncModule(m *module) {
 // ---------- JavaScript / TypeScript ----------
 
 var (
-	jsImportFrom = regexp.MustCompile(`^import\s+(.+?)\s+from\s+['"]([^'"]+)['"]`)
-	jsImportBare = regexp.MustCompile(`^import\s+['"]([^'"]+)['"]`)
-	jsExportList = regexp.MustCompile(`(?m)^\s*export\s*\{([^}]*)\}\s*;?\s*$`)
-	jsExportDef  = regexp.MustCompile(`(?m)^\s*export\s+default\s+(?:async\s+)?(?:function\s*\*?|class)\s+([A-Za-z_$][\w$]*)`)
+	jsImportFrom   = regexp.MustCompile(`^import\s+(.+?)\s+from\s+['"]([^'"]+)['"]`)
+	jsReExportFrom = regexp.MustCompile(`^export\s+(.+?)\s+from\s+['"]([^'"]+)['"]`)
+	jsImportBare   = regexp.MustCompile(`^import\s+['"]([^'"]+)['"]`)
+	jsExportList   = regexp.MustCompile(`(?m)^\s*export\s*\{([^}]*)\}\s*;?\s*$`)
+	jsExportDef    = regexp.MustCompile(`(?m)^\s*export\s+default\s+(?:async\s+)?(?:function\s*\*?|class)\s+([A-Za-z_$][\w$]*)`)
 )
 
 func relativeSpec(spec string) bool {
 	return strings.HasPrefix(spec, "./") || strings.HasPrefix(spec, "../")
 }
 
-// jsResolve mencari file untuk './x': x, x.js, x.ts, ..., x/index.js.
+// jsResolve mencari file untuk './x': x, x.js, x.ts, ..., x/index.js (dan fallback .js → .ts ESM TS).
 func (it *interp) jsResolve(spec string) *module {
 	base := filepath.Join(it.curDir(), filepath.FromSlash(spec))
 	cands := []string{base}
 	for _, ext := range []string{".js", ".ts", ".mjs", ".cjs", ".jsx", ".tsx"} {
 		cands = append(cands, base+ext)
 	}
-	for _, ext := range []string{".js", ".ts"} {
+	switch ext := strings.ToLower(filepath.Ext(base)); ext {
+	case ".js", ".jsx", ".mjs", ".cjs":
+		stem := strings.TrimSuffix(base, filepath.Ext(base))
+		for _, tsExt := range []string{".ts", ".tsx", ".mts", ".cts"} {
+			cands = append(cands, stem+tsExt)
+		}
+	}
+	for _, ext := range []string{".js", ".ts", ".mjs", ".cjs", ".jsx", ".tsx"} {
 		cands = append(cands, filepath.Join(base, "index"+ext))
 	}
 	for _, c := range cands {
@@ -239,10 +295,28 @@ func (it *interp) jsRunModule(m *module) Value {
 	body := m.res.File.Body
 	it.hoist(body, m.env)
 	for _, s := range body {
-		if x, ok := s.(*ir.ExprStmt); ok && strings.HasPrefix(it.text(s), "export default") {
-			v := it.eval(x.X, m.env)
-			m.def = &v
-			continue
+		if strings.HasPrefix(it.text(s), "export default") {
+			switch x := s.(type) {
+			case *ir.ExprStmt:
+				v := it.eval(x.X, m.env)
+				m.def = &v
+				continue
+			case *ir.Func:
+				v := Value{k: kFunc, fn: it.closure(x, m.env)}
+				if x.Name != "" {
+					m.env.define(x.Name, v)
+				}
+				m.def = &v
+				continue
+			case *ir.Class:
+				c := it.defineClass(x, m.env)
+				v := Value{k: kClass, c: c}
+				if x.Name != "" {
+					m.env.define(x.Name, v)
+				}
+				m.def = &v
+				continue
+			}
 		}
 		it.exec(s, m.env)
 	}
@@ -290,15 +364,17 @@ func (it *interp) jsMember(m *module, name string) (Value, bool) {
 	return Value{}, false
 }
 
-// jsImport menjalankan import ... from './x' dan mengikat nama-namanya di e.
+// jsImport menjalankan import ... from './x' atau export ... from './x' dan mengikat nama-namanya di e.
 func (it *interp) jsImport(n *ir.Simple, e *Env) {
 	text := strings.Join(strings.Fields(it.text(n)), " ")
-	if strings.HasPrefix(text, "import type ") {
+	if strings.HasPrefix(text, "import type ") || strings.HasPrefix(text, "export type ") {
 		return
 	}
-	clause, spec := "", ""
+	clause, spec, reexport := "", "", false
 	if mm := jsImportFrom.FindStringSubmatch(text); mm != nil {
 		clause, spec = mm[1], mm[2]
+	} else if mm := jsReExportFrom.FindStringSubmatch(text); mm != nil {
+		clause, spec, reexport = mm[1], mm[2], true
 	} else if mm := jsImportBare.FindStringSubmatch(text); mm != nil {
 		spec = mm[1]
 	}
@@ -313,8 +389,23 @@ func (it *interp) jsImport(n *ir.Simple, e *Env) {
 	it.jsRunModule(m)
 	bind := func(name string, v Value) { e.define(name, v) }
 	clause = strings.TrimSpace(clause)
+	if reexport && clause == "*" {
+		for _, name := range m.env.order {
+			if name != "module" && name != "exports" && name != "default" {
+				bind(name, m.env.vars[name].get())
+			}
+		}
+		if ex := it.jsExports(m); ex.k == kDict {
+			for i, k := range ex.d.keys {
+				if k.s != "default" {
+					bind(k.s, ex.d.vals[i])
+				}
+			}
+		}
+		return
+	}
 	// default lebih dulu: import X, { a } from / import X, * as ns from
-	if clause != "" && !strings.HasPrefix(clause, "{") && !strings.HasPrefix(clause, "*") {
+	if !reexport && clause != "" && !strings.HasPrefix(clause, "{") && !strings.HasPrefix(clause, "*") {
 		def, rest, _ := strings.Cut(clause, ",")
 		switch {
 		case m.def != nil:
@@ -435,14 +526,36 @@ func (it *interp) cInclude(line string, e *Env) bool {
 		return true
 	}
 	it.cDeclareModule(h, e)
+	exts := []string{".c", ".cpp", ".cc", ".cxx"}
+	if it.lang == "cpp" {
+		exts = []string{".cpp", ".cc", ".cxx", ".c"}
+	}
 	stem := strings.TrimSuffix(h.path, filepath.Ext(h.path))
-	for _, ext := range []string{".c", ".cpp", ".cc", ".cxx"} {
+	paired := false
+	for _, ext := range exts {
 		if pathKey(stem+ext) == pathKey(it.cur.path) {
 			continue
 		}
 		if m := it.loadModule(stem + ext); m != nil {
 			it.cDeclareModule(m, e)
+			paired = true
 			break
+		}
+	}
+	if !paired {
+		hDir := filepath.Dir(h.path)
+		if hParent := strings.ToLower(filepath.Base(hDir)); hParent == "include" || hParent == "inc" || hParent == "headers" {
+			baseStem := strings.TrimSuffix(filepath.Base(h.path), filepath.Ext(h.path))
+			srcStem := filepath.Join(filepath.Dir(hDir), "src", baseStem)
+			for _, ext := range exts {
+				if pathKey(srcStem+ext) == pathKey(it.cur.path) {
+					continue
+				}
+				if m := it.loadModule(srcStem + ext); m != nil {
+					it.cDeclareModule(m, e)
+					break
+				}
+			}
 		}
 	}
 	return true
@@ -459,11 +572,11 @@ func (it *interp) cDeclareModule(m *module, e *Env) {
 
 // ---------- Java ----------
 
-// javaSiblings mendaftarkan class dari file .java lain di folder yang sama (satu package),
+// javaSiblings memuat class dari file .java lain di folder yang sama (satu package),
 // hanya file yang class-nya disebut oleh file yang sudah dimuat (Nama.java untuk "Nama").
-func (it *interp) javaSiblings() {
+func (it *interp) javaSiblings() []*module {
 	if it.files == nil {
-		return
+		return nil
 	}
 	texts := []string{it.cur.res.Src}
 	cands := map[string]string{} // nama class → path
@@ -472,13 +585,20 @@ func (it *interp) javaSiblings() {
 			cands[strings.TrimSuffix(filepath.Base(p), filepath.Ext(p))] = p
 		}
 	}
+	var loaded []*module
 	for len(texts) > 0 && len(cands) > 0 {
 		src := texts[0]
 		texts = texts[1:]
-		for name, p := range cands {
+		names := make([]string, 0, len(cands))
+		for name := range cands {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
 			if !regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`).MatchString(src) {
 				continue
 			}
+			p := cands[name]
 			delete(cands, name)
 			m := it.loadModule(p)
 			if m == nil || m.ran {
@@ -486,21 +606,74 @@ func (it *interp) javaSiblings() {
 			}
 			m.ran = true
 			texts = append(texts, m.res.Src)
-			restore := it.setCur(m)
-			for _, s := range m.res.File.Body {
-				if c, ok := s.(*ir.Class); ok && it.classes[c.Name] == nil {
-					it.defineClass(c, it.globals)
-				}
-			}
-			restore()
+			loaded = append(loaded, m)
 		}
+	}
+	return loaded
+}
+
+// defineJavaClasses mendaftarkan semua kelas Java secara topologis (induk sebelum turunan).
+func (it *interp) defineJavaClasses(entry *module, siblings []*module) {
+	type javaCls struct {
+		mod  *module
+		decl *ir.Class
+	}
+	byName := map[string]javaCls{}
+	var order []string
+	collect := func(m *module) {
+		if m == nil || m.res == nil || m.res.File == nil {
+			return
+		}
+		for _, s := range m.res.File.Body {
+			if c, ok := s.(*ir.Class); ok && c.Name != "" {
+				if _, seen := byName[c.Name]; !seen {
+					order = append(order, c.Name)
+				}
+				byName[c.Name] = javaCls{mod: m, decl: c} // file entry menimpa bila ada nama sama
+			}
+		}
+	}
+	for _, m := range siblings {
+		collect(m)
+	}
+	collect(entry)
+
+	done := map[string]bool{}
+	visiting := map[string]bool{}
+	var def func(name string)
+	def = func(name string) {
+		if done[name] || visiting[name] {
+			return
+		}
+		d, ok := byName[name]
+		if !ok {
+			return
+		}
+		visiting[name] = true
+		for _, ext := range d.decl.Extends {
+			base := strings.TrimSpace(ext)
+			if i := strings.IndexByte(base, '<'); i >= 0 {
+				base = strings.TrimSpace(base[:i])
+			}
+			if _, has := byName[base]; has {
+				def(base)
+			}
+		}
+		delete(visiting, name)
+		done[name] = true
+		restore := it.setCur(d.mod)
+		it.defineClass(d.decl, it.globals)
+		restore()
+	}
+	for _, name := range order {
+		def(name)
 	}
 }
 
 // ---------- file yang meng-import ----------
 
-// importers mencari file lain di folder yang sama yang memakai file fokus (untuk menjalankan
-// program dari sana bila blok fokus tidak tercapai dari file fokus sendiri). Urut: main.* dulu.
+// importers mencari file lain di folder yang sama (atau 1 tingkat induk) yang memakai file fokus
+// (untuk menjalankan program dari sana bila blok fokus tidak tercapai dari file fokus sendiri). Urut: main.* dulu.
 func importers(res *lang.Result, files project.Files) []string {
 	if files == nil {
 		return nil
@@ -509,40 +682,64 @@ func importers(res *lang.Result, files project.Files) []string {
 	dir, base := filepath.Dir(path), filepath.Base(path)
 	stem := strings.TrimSuffix(base, filepath.Ext(base))
 	q := regexp.QuoteMeta(stem)
-	var re *regexp.Regexp
+	sub := regexp.QuoteMeta(filepath.Base(dir))
+	var re, parentRe, needMainRe *regexp.Regexp
 	var exts []string
-	needMain := ""
 	switch res.Scene.Language {
 	case "python":
 		exts = []string{".py"}
 		re = regexp.MustCompile(`(?m)^\s*(?:from\s+(?:\.\s*)?` + q + `\s+import\b|import\s+[^\n]*\b` + q + `\b)`)
+		if stem == "__init__" {
+			parentRe = regexp.MustCompile(`(?m)^\s*(?:from\s+` + sub + `(?:\.\w+)*\s+import\b|import\s+[^\n]*\b` + sub + `\b)`)
+		} else {
+			parentRe = regexp.MustCompile(`(?m)^\s*(?:from\s+` + sub + `\.` + q + `\s+import\b|from\s+` + sub + `\s+import\b|import\s+[^\n]*\b` + sub + `\.` + q + `\b)`)
+		}
 	case "javascript", "typescript":
 		exts = []string{".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx"}
 		re = regexp.MustCompile(`['"]\.{1,2}/(?:[^'"]*/)?` + q + `(?:\.\w+)?['"]`)
+		if strings.EqualFold(stem, "index") {
+			parentRe = regexp.MustCompile(`['"]\.{1,2}/(?:[^'"]*/)?` + sub + `(?:/index(?:\.\w+)?)?['"]`)
+		} else {
+			parentRe = regexp.MustCompile(`['"]\.{1,2}/(?:[^'"]*/)?` + sub + `/` + q + `(?:\.\w+)?['"]`)
+		}
 	case "php":
 		exts = []string{".php"}
 		re = regexp.MustCompile(`(?:require|include)(?:_once)?[^;]*['"/]` + regexp.QuoteMeta(base) + `['"]`)
+		parentRe = regexp.MustCompile(`(?:require|include)(?:_once)?[^;]*['"/]` + sub + `/` + regexp.QuoteMeta(base) + `['"]`)
 	case "c", "cpp":
 		exts = []string{".c", ".cpp", ".cc", ".cxx"}
-		re = regexp.MustCompile(`#\s*include\s*"(?:[^"]*/)?` + q + `\.(?:h|hpp|hh)"`)
-		needMain = "main"
+		re = regexp.MustCompile(`#\s*include\s*"(?:[^"]*/)?` + q + `\.(?:h|hpp|hh|hxx)"`)
+		parentRe = re
+		needMainRe = regexp.MustCompile(`\bmain\s*\(`)
 	case "java":
 		exts = []string{".java"}
 		re = regexp.MustCompile(`\b` + q + `\b`)
-		needMain = "static void main"
+		needMainRe = regexp.MustCompile(`\bstatic\s+void\s+main\b`)
 	default:
 		return nil
 	}
 	var out []string
-	for _, p := range files.List(dir) {
-		if pathKey(p) == pathKey(path) || !hasExt(p, exts) {
-			continue
+	seen := map[string]bool{}
+	scanDir := func(d string, pat *regexp.Regexp) {
+		if pat == nil {
+			return
 		}
-		text, ok := files.Read(p)
-		if !ok || !re.MatchString(text) || (needMain != "" && !strings.Contains(text, needMain)) {
-			continue
+		for _, p := range files.List(d) {
+			pk := pathKey(p)
+			if seen[pk] || pk == pathKey(path) || !hasExt(p, exts) {
+				continue
+			}
+			text, ok := files.Read(p)
+			if !ok || !pat.MatchString(text) || (needMainRe != nil && !needMainRe.MatchString(text)) {
+				continue
+			}
+			seen[pk] = true
+			out = append(out, p)
 		}
-		out = append(out, p)
+	}
+	scanDir(dir, re)
+	if parent := filepath.Dir(dir); parent != dir && parentRe != nil {
+		scanDir(parent, parentRe)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		mi := strings.HasPrefix(strings.ToLower(filepath.Base(out[i])), "main")

@@ -1045,6 +1045,7 @@ func (it *interp) pyCollectionsModule() Value {
 
 // pyImport menjalankan import / from ... import ... untuk modul yang didukung.
 func (it *interp) pyImport(n *ir.Simple, e *Env) {
+	it.syncModule(it.cur) // pastikan definisi sebelum baris import tersedia bila terjadi import melingkar
 	s := it.sem.(*pySem)
 	text := strings.Join(strings.Fields(it.text(n)), " ")
 	bind := func(name string, v Value) { it.assignName(&ir.Ident{S: n.S, Name: name}, e, v) }
@@ -1052,13 +1053,25 @@ func (it *interp) pyImport(n *ir.Simple, e *Env) {
 		if m, ok := s.modules[name]; ok {
 			return m, true
 		}
-		return it.pyUserModule(name) // modul buatan user: name.py di folder yang sama
+		return it.pyUserModule(name) // modul buatan user: name.py di folder yang sama / entry
 	}
 	if strings.HasPrefix(text, "from ") {
 		rest := strings.TrimPrefix(text, "from ")
 		modName, names, _ := strings.Cut(rest, " import ")
-		m, ok := module(strings.TrimSpace(modName))
+		modName = strings.TrimSpace(modName)
 		names = strings.Trim(strings.TrimSpace(names), "()")
+		baseDir, rem, isRel := it.pyRelativeBase(modName)
+		var m Value
+		var ok bool
+		if isRel {
+			if rem != "" {
+				m, ok = it.pyUserModuleFrom(baseDir, rem)
+			} else {
+				m, ok = it.pyPkgInit(baseDir)
+			}
+		} else {
+			m, ok = module(modName)
+		}
 		for _, part := range strings.Split(names, ",") {
 			part = strings.TrimSpace(part)
 			if part == "" {
@@ -1069,7 +1082,29 @@ func (it *interp) pyImport(n *ir.Simple, e *Env) {
 				alias = orig
 			}
 			orig, alias = strings.TrimSpace(orig), strings.TrimSpace(alias)
+			if isRel && rem == "" && orig != "*" {
+				if sub, sok := it.pyUserModuleFrom(baseDir, orig); sok {
+					bind(alias, sub)
+					continue
+				}
+			}
 			if !ok {
+				if orig != "*" {
+					if isRel && rem != "" {
+						if sub, sok := it.pyUserModuleFrom(baseDir, rem+"."+orig); sok {
+							bind(alias, sub)
+							continue
+						}
+					} else if !isRel {
+						if sub, sok := it.pyUserModule(modName + "." + orig); sok {
+							bind(alias, sub)
+							continue
+						}
+					}
+				}
+				if isRel {
+					it.throw(n, "ImportError", fmt.Sprintf("cannot import name '%s' from '%s'", orig, modName))
+				}
 				bind(alias, unknown("module "+modName+" is not supported by the simulator yet"))
 				continue
 			}
@@ -1080,6 +1115,17 @@ func (it *interp) pyImport(n *ir.Simple, e *Env) {
 				continue
 			}
 			v, found := m.d.get(strV(orig))
+			if !found {
+				if isRel && rem != "" {
+					if sub, sok := it.pyUserModuleFrom(baseDir, rem+"."+orig); sok {
+						v, found = sub, true
+					}
+				} else if !isRel {
+					if sub, sok := it.pyUserModule(modName + "." + orig); sok {
+						v, found = sub, true
+					}
+				}
+			}
 			if !found {
 				it.throw(n, "ImportError", fmt.Sprintf("cannot import name '%s' from '%s'", orig, modName))
 			}
@@ -1093,12 +1139,37 @@ func (it *interp) pyImport(n *ir.Simple, e *Env) {
 		if !hasAlias {
 			alias = strings.Split(orig, ".")[0]
 		}
-		if m, ok := module(orig); ok {
-			bind(strings.TrimSpace(alias), m)
-		} else {
+		m, ok := module(orig)
+		if !ok {
 			bind(strings.TrimSpace(alias), unknown("module"))
 			it.warn("module " + orig + " is not supported by the simulator yet; its values cannot be computed")
+			continue
 		}
+		if !hasAlias && strings.Contains(orig, ".") {
+			parts := strings.Split(orig, ".")
+			var root Value
+			if c := e.lookup(parts[0]); c != nil && c.get().k == kDict {
+				root = c.get()
+			} else if pkgM, pok := module(parts[0]); pok && pkgM.k == kDict {
+				root = pkgM
+			} else {
+				root = Value{k: kDict, d: it.newDict("module"), t: parts[0]}
+			}
+			cur := root
+			for _, seg := range parts[1 : len(parts)-1] {
+				if sub, exists := cur.d.get(strV(seg)); exists && sub.k == kDict {
+					cur = sub
+				} else {
+					sub = Value{k: kDict, d: it.newDict("module"), t: seg}
+					cur.d.set(strV(seg), sub)
+					cur = sub
+				}
+			}
+			cur.d.set(strV(parts[len(parts)-1]), m)
+			bind(parts[0], root)
+			continue
+		}
+		bind(strings.TrimSpace(alias), m)
 	}
 }
 
