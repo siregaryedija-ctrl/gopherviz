@@ -50,6 +50,7 @@ type interp struct {
 	captDepth int
 	notes     map[ir.Expr]Value
 	quiet     int
+	showing   int          // > 0 selama display(): object tanpa __repr__/toString ditulis ramah (friendlyObj)
 	errCtx    *explain.Ctx // keterangan untuk exception berikutnya (indeks, panjang, isi koleksi)
 	raceSpec  *race.Spec   // lomba: fungsi fokus dipanggil langsung dengan list acak (race.go)
 	budget0   int          // budget awal (lomba: jumlah evaluasi = budget0 - budget)
@@ -212,10 +213,25 @@ func (it *interp) display(v Value, quoted bool) (out string) {
 			}
 		}
 	}()
+	it.showing++
+	defer func() { it.showing-- }()
 	if quoted {
 		return it.sem.show(it, v)
 	}
 	return it.format(v)
+}
+
+// friendlyObj: object tanpa __repr__/toString di tampilan. "<__main__.Node object at 0x7f…>" dan
+// "Node@1b6d3586" tidak berarti bagi pemula; yang ditulis nama class dan field pertama bila nilainya
+// sederhana (Node(8)), atau nama class saja. Output program tetap memakai bentuk aslinya.
+func (it *interp) friendlyObj(o *Object) string {
+	if o.fields != nil && len(o.fields.keys) > 0 {
+		switch f := o.fields.vals[0]; f.k {
+		case kInt, kFloat, kStr, kBool:
+			return o.class.name + "(" + it.sem.show(it, f) + ")"
+		}
+	}
+	return o.class.name + "()"
 }
 
 // collItems mengembalikan isi koleksi mode data saat ini.
@@ -378,15 +394,15 @@ func (it *interp) subst(x ir.Expr, e *Env) string {
 		}
 	case *ir.Ident:
 		if v, ok := it.noted(n); ok && v.k != kFunc && v.k != kClass && v.k != kUnknown {
-			return it.sem.show(it, v) // nilai saat kondisi dihitung, bukan sesudahnya
+			return it.display(v, true) // nilai saat kondisi dihitung, bukan sesudahnya
 		}
 		if c := it.findVar(e, n.Name); c != nil {
 			if v := c.get(); v.k != kFunc && v.k != kClass {
-				return it.sem.show(it, v)
+				return it.display(v, true)
 			}
 		}
 		if v, ok := it.implicitField(e, n.Name); ok {
-			return it.sem.show(it, v)
+			return it.display(v, true)
 		}
 	case *ir.Index, *ir.Member:
 		if v, ok := it.noteValue(n, e); ok && v.k != kFunc && v.k != kUnknown {
@@ -468,16 +484,16 @@ func (it *interp) effectNote(n ir.Node, targets []ir.Expr, e *Env) string {
 				continue
 			}
 			if c := it.findVar(e, x.Name); c != nil {
-				parts = append(parts, x.Name+" = "+it.sem.show(it, c.get()))
+				parts = append(parts, x.Name+" = "+it.display(c.get(), true))
 			} else if v, ok := it.implicitField(e, x.Name); ok {
-				parts = append(parts, x.Name+" = "+it.sem.show(it, v))
+				parts = append(parts, x.Name+" = "+it.display(v, true))
 			}
 		case *ir.Index, *ir.Member:
 			if ix, ok := x.(*ir.Index); ok && ix.I == nil { // PHP $a[] = x: tampilkan isi array-nya
 				t = ix.X
 			}
 			if label, v, ok := it.targetValue(t, e); ok {
-				parts = append(parts, label+" = "+it.sem.show(it, v))
+				parts = append(parts, label+" = "+it.display(v, true))
 			}
 		}
 	}
@@ -1141,7 +1157,7 @@ func (it *interp) eachNote(n *ir.ForEach, e *Env, idx int) string {
 	for _, t := range append(patternIdents(n.Key), patternIdents(n.Value)...) {
 		if id, ok := t.(*ir.Ident); ok && id.Name != "_" {
 			if c := it.findVar(e, id.Name); c != nil {
-				parts = append(parts, id.Name+" = "+it.sem.show(it, c.get()))
+				parts = append(parts, id.Name+" = "+it.display(c.get(), true))
 			}
 		}
 	}
@@ -1165,7 +1181,7 @@ func (it *interp) execSwitch(n *ir.Switch, e *Env) flow {
 		it.structural(fmt.Sprintf("the switch value on line %d cannot be computed: %s", it.line(n), tag.why))
 	}
 	if focus && it.recording() {
-		it.add(trace.Step{Phase: trace.PhaseInit, Line: it.line(n), Note: fmt.Sprintf("switch %s → %s", it.text(n.Tag), it.sem.show(it, tag))}, scope)
+		it.add(trace.Step{Phase: trace.PhaseInit, Line: it.line(n), Note: fmt.Sprintf("switch %s → %s", it.text(n.Tag), it.display(tag, true))}, scope)
 	}
 	start, def := -1, -1
 	for i, c := range n.Cases {
@@ -1184,7 +1200,7 @@ func (it *interp) execSwitch(n *ir.Switch, e *Env) flow {
 			if focus && it.recording() {
 				r := eq
 				it.add(trace.Step{Phase: trace.PhaseCond, Line: it.line(c), Result: &r,
-					Note: fmt.Sprintf("case %s → %s == %s → %s", it.text(x), it.sem.show(it, tag), it.sem.show(it, v), it.boolText(eq))}, scope)
+					Note: fmt.Sprintf("case %s → %s == %s → %s", it.text(x), it.display(tag, true), it.display(v, true), it.boolText(eq))}, scope)
 			}
 			if eq {
 				start = i

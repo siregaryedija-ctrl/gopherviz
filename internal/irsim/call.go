@@ -553,7 +553,7 @@ func (it *interp) callFunc(fn *Func, this Value, args argList, at ir.Node) Value
 		}
 	}
 	if recordCall && it.recording() {
-		rs := it.sem.show(it, ret)
+		rs := it.display(ret, true)
 		note := fmt.Sprintf("%s(%s) done", name, argText)
 		if ret.k != kUndef && !(ret.k == kNull && it.lang != "javascript") && decl.Ret != "void" {
 			note = fmt.Sprintf("%s(%s) returns %s", name, argText, rs)
@@ -657,7 +657,7 @@ func (it *interp) bindParams(fn *Func, scope *Env, args argList, at ir.Node) []s
 			c := scope.define(p.Name, Value{})
 			c.alias = v.p
 			c.typ = strings.TrimSuffix(strings.TrimSpace(p.Type), "&")
-			texts = append(texts, p.Name+" = "+it.sem.show(it, c.get()))
+			texts = append(texts, p.Name+" = "+it.display(c.get(), true))
 			continue
 		}
 		if p.Type != "" && it.isTyped() && !p.Rest {
@@ -666,7 +666,7 @@ func (it *interp) bindParams(fn *Func, scope *Env, args argList, at ir.Node) []s
 		v = copyFor(it, v)
 		if p.Pattern != nil {
 			it.bindTarget(p.Pattern, scope, v, true)
-			texts = append(texts, it.text(p.Pattern)+" = "+it.sem.show(it, v))
+			texts = append(texts, it.text(p.Pattern)+" = "+it.display(v, true))
 			continue
 		}
 		c := scope.define(p.Name, v)
@@ -679,7 +679,7 @@ func (it *interp) bindParams(fn *Func, scope *Env, args argList, at ir.Node) []s
 			}
 		}
 		if p.Name != "self" && p.Name != "cls" || it.lang != "python" || pi > 0 {
-			texts = append(texts, p.Name+" = "+it.sem.show(it, v))
+			texts = append(texts, p.Name+" = "+it.display(v, true))
 		}
 	}
 	if it.lang == "python" && i < len(args.pos) && !hasRest(decl) {

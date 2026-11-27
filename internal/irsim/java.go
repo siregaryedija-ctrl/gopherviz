@@ -229,6 +229,9 @@ func (it *interp) javaObjString(v Value) string {
 		sb, _ := v.o.fields.get(strV("s"))
 		return sb.s
 	}
+	if it.showing > 0 && c.native == "" {
+		return it.friendlyObj(v.o)
+	}
 	return fmt.Sprintf("%s@%x", c.name, 0x1b6d3586+v.o.id*0x2f)
 }
 

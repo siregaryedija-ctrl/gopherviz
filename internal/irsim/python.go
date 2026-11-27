@@ -295,6 +295,9 @@ func (it *interp) pyRepr(v Value, seen map[int]bool) string {
 			}
 			return v.o.class.name + "(" + inner + ")"
 		}
+		if it.showing > 0 {
+			return it.friendlyObj(v.o)
+		}
 		return fmt.Sprintf("<__main__.%s object at 0x7f%010x>", v.o.class.name, 0x1000*v.o.id)
 	}
 	return "?"
