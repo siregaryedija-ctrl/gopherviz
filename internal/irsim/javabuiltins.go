@@ -1024,15 +1024,31 @@ func (it *interp) javaObjMember(x Value, name string, at ir.Node) (Value, bool) 
 			return s
 		}
 		num := func(at ir.Node) int64 { n, _ := strconv.ParseInt(read(at, false), 10, 64); return n }
+		dbl := func(at ir.Node) float64 {
+			f, _ := strconv.ParseFloat(strings.TrimSpace(read(at, false)), 64)
+			return f
+		}
 		switch name {
 		case "nextInt", "nextShort", "nextByte":
 			return m(func(it *interp, this Value, args []Value, at ir.Node) Value { return jint(num(at)) })
 		case "nextLong":
 			return m(func(it *interp, this Value, args []Value, at ir.Node) Value { return jlong(num(at)) })
 		case "nextDouble", "nextFloat":
-			return m(func(it *interp, this Value, args []Value, at ir.Node) Value { return floatV(float64(num(at))) })
+			return m(func(it *interp, this Value, args []Value, at ir.Node) Value { return floatV(dbl(at)) })
 		case "nextBoolean":
-			return m(func(it *interp, this Value, args []Value, at ir.Node) Value { return boolV(num(at)%2 == 0) })
+			return m(func(it *interp, this Value, args []Value, at ir.Node) Value {
+				s := strings.TrimSpace(read(at, false))
+				if strings.EqualFold(s, "true") {
+					return boolV(true)
+				}
+				if strings.EqualFold(s, "false") {
+					return boolV(false)
+				}
+				if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+					return boolV(n%2 == 0)
+				}
+				return boolV(false)
+			})
 		case "next":
 			return m(func(it *interp, this Value, args []Value, at ir.Node) Value { return strV(read(at, false)) })
 		case "nextLine":

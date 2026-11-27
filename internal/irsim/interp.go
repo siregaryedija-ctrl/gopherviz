@@ -915,8 +915,15 @@ func (it *interp) execFor(n *ir.For, label string, e *Env) flow {
 			it.add(trace.Step{Phase: trace.PhaseInit, Line: it.line(n), Note: it.effectNote(n.Init, assignTargets(n.Init), scope)}, scope)
 		}
 	}
+	var loopVars []string
+	if it.lang == "javascript" || it.lang == "typescript" {
+		if vd, ok := n.Init.(*ir.VarDecl); ok && (vd.Kind == "let" || vd.Kind == "const") && len(scope.order) > 0 {
+			loopVars = append([]string(nil), scope.order...)
+		}
+	}
 	for {
 		iterScope := scope
+		f := flow{}
 		if n.Cond != nil {
 			c := it.cond(n.Cond, iterScope, "loop")
 			if it.recording() {
@@ -928,16 +935,26 @@ func (it *interp) execFor(n *ir.For, label string, e *Env) flow {
 				return flow{}
 			}
 		}
-		f := it.execBody(n.Body, iterScope)
+		f = it.execBody(n.Body, iterScope)
 		if done, out := it.loopFlow(f, label, n, iterScope); done {
 			return out
 		}
+		if len(loopVars) > 0 { // JS/TS for (let ...): ikatan variabel baru per iterasi
+			next := newEnv(e, false)
+			for _, name := range loopVars {
+				old := scope.vars[name]
+				nc := &Cell{v: old.get(), typ: old.typ, konst: old.konst}
+				next.vars[name] = nc
+				next.order = append(next.order, name)
+			}
+			scope = next
+		}
 		if n.Post != nil {
 			it.quiet++
-			it.evalCapture(n.Post, iterScope)
+			it.evalCapture(n.Post, scope)
 			it.quiet--
 			if it.recording() {
-				it.add(trace.Step{Phase: trace.PhasePost, Line: it.line(n), Note: it.effectNote(n.Post, assignTargets(n.Post), iterScope)}, iterScope)
+				it.add(trace.Step{Phase: trace.PhasePost, Line: it.line(n), Note: it.effectNote(n.Post, assignTargets(n.Post), scope)}, scope)
 			}
 		}
 		it.nextIter(fr)

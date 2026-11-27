@@ -203,6 +203,10 @@ func (lx *lexer) run(base int) {
 				lx.toks = lx.toks[:len(lx.toks)-1]
 				lx.str(start, base, lx.peek(0))
 			}
+		case c == '$' && (lx.d.ASI || lx.d.Lang == "java"):
+			lx.advance(1)
+			lx.ident()
+			lx.emit(tIdent, start, base)
 		case c == '$' && lx.d.Dollar && (isIdentStart(lx.peek(1)) || lx.peek(1) >= utf8.RuneSelf && letterAt(lx.src[lx.off+1:])):
 			lx.advance(1)
 			lx.ident()
@@ -289,7 +293,7 @@ func letterAt(s string) bool {
 }
 
 func isIdentStart(c byte) bool {
-	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '$' && false
+	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
 func isIdentPart(c byte) bool { return isIdentStart(c) || c >= '0' && c <= '9' }
@@ -297,7 +301,7 @@ func isIdentPart(c byte) bool { return isIdentStart(c) || c >= '0' && c <= '9' }
 func (lx *lexer) ident() {
 	for lx.off < len(lx.src) {
 		c := lx.src[lx.off]
-		if isIdentPart(c) || (c == '$' && lx.d.Template) {
+		if isIdentPart(c) || (c == '$' && (lx.d.ASI || lx.d.Lang == "java")) {
 			lx.advance(1)
 			continue
 		}

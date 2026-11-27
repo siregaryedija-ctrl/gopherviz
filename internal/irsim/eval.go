@@ -878,7 +878,7 @@ func (it *interp) evalBinary(n *ir.Binary, e *Env) Value {
 		if a.k == kObj {
 			return boolV(instanceOf(a.o.class, strings.TrimPrefix(name, "\\")))
 		}
-		return boolV(builtinInstance(a, name))
+		return boolV(builtinInstance(a, name, it.lang))
 	case "as", "satisfies":
 		return it.eval(n.X, e)
 	}
@@ -899,12 +899,14 @@ func (it *interp) evalBinary(n *ir.Binary, e *Env) Value {
 	return v
 }
 
-func builtinInstance(v Value, name string) bool {
+func builtinInstance(v Value, name, lang string) bool {
 	switch name {
 	case "Array":
 		return v.k == kList
+	case "String":
+		return lang == "java" && v.k == kStr
 	case "Object":
-		return v.k == kDict || v.k == kList || v.k == kObj
+		return v.k == kDict || v.k == kList || v.k == kObj || (lang == "java" && v.k == kStr)
 	case "Function":
 		return v.k == kFunc
 	}

@@ -756,11 +756,16 @@ func (s *jsSem) member(it *interp, x Value, name string, at ir.Node) (Value, boo
 			case "finally":
 				return bound(x, name, func(it *interp, this Value, args []Value, at ir.Node) Value {
 					f := arg(args, 0)
-					wrap := bf("finally", func(it *interp, _ Value, a []Value, at ir.Node) Value {
+					onOk := bf("finally", func(it *interp, _ Value, a []Value, at ir.Node) Value {
 						it.call(f, undef(), nil, at)
 						return arg(a, 0)
 					})
-					return it.then(this, wrap, wrap, at)
+					onErr := bf("finally", func(it *interp, _ Value, a []Value, at ir.Node) Value {
+						it.call(f, undef(), nil, at)
+						v := arg(a, 0)
+						panic(thrown{v: v, msg: it.exceptionText(v), at: at, depth: it.rec.depth + 1, file: it.curFile()})
+					})
+					return it.then(this, onOk, onErr, at)
 				}), true
 			}
 		case "regex":
