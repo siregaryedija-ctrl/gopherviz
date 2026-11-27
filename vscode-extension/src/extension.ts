@@ -403,6 +403,7 @@ class Controller implements vscode.Disposable {
       size: c.get('size', 100),
       theme: themeId(c.get('theme', 'auto')),
       pixelBg: c.get('pixelBg', true),
+      camera: c.get<'follow' | 'fit'>('camera', 'follow'),
       musicFiles: Object.fromEntries(Object.entries(musicFiles()).map(([k, v]) => [k, !!v && !!v.trim()])),
     });
   }

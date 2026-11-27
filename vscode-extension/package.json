@@ -2,7 +2,7 @@
   "name": "gopherviz",
   "displayName": "GopherViz",
   "description": "See how your code runs as a pixel-art game, live while you type. Loops, if/switch, functions, recursion, classes, sorting, searching, stacks, queues, goroutines and the JS event loop in Go, JavaScript, TypeScript, Python, PHP, C++, C and Java. Your code is simulated, never executed.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": "gopherviz",
   "license": "MIT",
   "repository": {
@@ -197,6 +197,16 @@
           "type": "boolean",
           "default": true,
           "description": "Pixel-art background. Turn off for a smooth background (cubes, the Gopher and text stay pixelated)."
+        },
+        "gopherviz.camera": {
+          "type": "string",
+          "enum": ["follow", "fit"],
+          "default": "follow",
+          "enumDescriptions": [
+            "Keep wide stages zoomed at a readable height and smoothly follow the Gopher.",
+            "Always shrink the entire stage to fit inside the panel."
+          ],
+          "description": "Camera mode for wide stages. You can also toggle Follow / Fit directly in the panel toolbar."
         },
         "gopherviz.musicFiles": {
           "type": "object",

@@ -17,7 +17,7 @@ export type ToPanel =
   | {
       type: 'config'; speed: number; sound: boolean; music: boolean; details: boolean; size: number;
       /** Fase 13: tema latar (auto = ikut VS Code), latar pixel, tema yang punya file musik sendiri. */
-      theme: string; pixelBg: boolean; musicFiles: Record<string, boolean>;
+      theme: string; pixelBg: boolean; camera: 'follow' | 'fit'; musicFiles: Record<string, boolean>;
     }
   /** Isi file musik sendiri untuk satu tema (diminta panel lewat musicFile). */
   | { type: 'musicFile'; theme: string; data?: Uint8Array; mime?: string; error?: string }
@@ -28,7 +28,7 @@ export type ToPanel =
 export type FromPanel =
   | { type: 'ready' }
   | { type: 'reveal'; line: number }
-  | { type: 'setConfig'; key: 'speed' | 'sound' | 'music' | 'size' | 'theme' | 'pixelBg'; value: number | boolean | string }
+  | { type: 'setConfig'; key: 'speed' | 'sound' | 'music' | 'size' | 'theme' | 'pixelBg' | 'details' | 'camera'; value: number | boolean | string }
   /** Panel meminta isi file musik sendiri untuk tema ini. */
   | { type: 'musicFile'; theme: string }
   | { type: 'restart' }
@@ -41,19 +41,47 @@ export type FromPanel =
   /** Baris (1-based) langkah trace yang sedang tampil; 0 = tidak ada (sorotan di editor dihapus). */
   | { type: 'step'; line: number; /** File langkah ini bila bukan file fokus (relatif). */ file?: string };
 
-const icon = (d: string) => `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="${d}"/></svg>`;
+const icon = (d: string, id = '') => `<svg${id ? ` id="${id}"` : ''} viewBox="0 0 16 16" aria-hidden="true"><path d="${d}"/></svg>`;
 
-/** Pemutar langkah trace: mundur, putar/jeda, maju, ulang, slider. Salinannya ada di dev/harness.html. */
+const ICONS = {
+  prev: 'M3 3h2v10H3zM13 3v10L6 8z',
+  play: 'M3 1v14l11-7z',
+  pause: 'M3 2h4v12H3zM9 2h4v12H9z',
+  next: 'M11 3h2v10h-2zM3 3v10l7-5z',
+  restart: 'M8 2a6 6 0 1 1-5.6 8.1l1.9-.7A4 4 0 1 0 8 4v2.5L4.5 3.2 8 0z',
+  rec: 'M8 3.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z',
+  quiz: 'M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm0 2a5 5 0 1 1 0 10A5 5 0 0 1 8 3zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm0 2a1 1 0 1 1 0 2 1 1 0 0 1 0-2z',
+  race: 'M3 1.5h1.5v13H3zM5.5 2h8l-2 3 2 3h-8z',
+  camFollow: 'M2 5V2h3v1.5H3.5V5H2zm9-3h3v3h-1.5V3.5H11V2zM2 11v3h3v-1.5H3.5V11H2zm10.5 0v1.5H11V14h3v-3h-1.5zM8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
+  details: 'M2 3h12v1.5H2zm0 4h8v1.5H2zm0 4h12v1.5H2zm10-4h2v1.5h-2z',
+  dice: 'M2 2h12v12H2zM5 4a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm6 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM8 7a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm-3 3a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm6 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2z',
+  fxOn: 'M2 6h3l4-3v10L5 10H2V6zm9.2-1.2 1.1-1.1a6 6 0 0 1 0 8.6l-1.1-1.1a4.5 4.5 0 0 0 0-6.4zm-1.8 1.8 1-1a3 3 0 0 1 0 4.8l-1-1a1.5 1.5 0 0 0 0-2.8z',
+  musOn: 'M6 12.5a2 2 0 1 1-1.5-1.9V4l8-1.5V11a2 2 0 1 1-1.5-1.9V4.8L6 5.8v6.7z',
+  palette: 'M8 1.5a6.5 6.5 0 1 0 0 13c1.1 0 1.8-.7 1.8-1.6 0-.5-.2-.8-.4-1.1-.2-.3-.4-.6-.4-1 0-.7.6-1.3 1.4-1.3h1.6A2.5 2.5 0 0 0 14.5 7c0-3.1-2.9-5.5-6.5-5.5zM4.5 7.5a1 1 0 1 1 0-2 1 1 0 0 1 0 2zm2-2.5a1 1 0 1 1 0-2 1 1 0 0 1 0 2zm3 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2zm2 2.5a1 1 0 1 1 0-2 1 1 0 0 1 0 2z',
+  pixel: 'M2 2h3v3H2zm4.5 0h3v3h-3zM11 2h3v3h-3zM2 6.5h3v3H2zm4.5 0h3v3h-3zm4.5 0h3v3h-3zM2 11h3v3H2zm4.5 0h3v3h-3zm4.5 0h3v3h-3z',
+};
+
+/** Pemutar langkah trace: mundur, putar/jeda, maju, ulang, slider, serta bilah mode. Salinannya ada di dev/harness.html. */
 export const TRACE_MARKUP = `<div id="tracebar" class="tracebar" hidden>
-    <button id="tPrev" class="icon-btn" title="Previous step" aria-label="Previous step">${icon('M3 2h2v12H3zM14 2v12L6 8z')}</button>
-    <button id="tPlay" class="icon-btn primary" title="Play / pause" aria-label="Play or pause">${icon('M3 2h4v12H3zM9 2h4v12H9z')}</button>
-    <button id="tNext" class="icon-btn" title="Next step" aria-label="Next step">${icon('M11 2h2v12h-2zM2 2v12l8-6z')}</button>
-    <button id="tRestart" class="icon-btn" title="Restart from the beginning" aria-label="Restart from the beginning">${icon('M8 2a6 6 0 1 1-5.6 8.1l1.9-.7A4 4 0 1 0 8 4v2.5L4.5 3.2 8 0z')}</button>
-    <button id="tRec" class="icon-btn" title="Record the animation (GIF / MP4 / WebM)" aria-label="Record the animation">${icon('M8 3a5 5 0 1 0 0 10A5 5 0 0 0 8 3z')}</button>
-    <button id="tQuiz" class="icon-btn" aria-pressed="false" title="Guess mode: pause at key moments and guess what happens" aria-label="Guess mode">${icon('M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm0 2a5 5 0 1 1 0 10A5 5 0 0 1 8 3zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm0 2a1 1 0 1 1 0 2 1 1 0 0 1 0-2z')}</button>
-    <button id="tRace" class="icon-btn" title="Algorithm race: two functions with the same input" aria-label="Algorithm race">${icon('M3 1h1v14H3zM5 2h8l-2 3 2 3H5z')}</button>
-    <input type="range" id="tScrub" min="0" max="0" value="0" aria-label="Step position">
+    <div class="transport" role="group" aria-label="Playback">
+      <button id="tPrev" class="icon-btn" title="Previous step (←)" aria-label="Previous step">${icon(ICONS.prev)}</button>
+      <button id="tPlay" class="icon-btn primary" title="Play / pause (Space)" aria-label="Play or pause">${icon(ICONS.pause)}</button>
+      <button id="tNext" class="icon-btn" title="Next step (→)" aria-label="Next step">${icon(ICONS.next)}</button>
+      <button id="tRestart" class="icon-btn" title="Restart from the beginning (R)" aria-label="Restart from the beginning">${icon(ICONS.restart)}</button>
+    </div>
+    <div class="scrub-wrap"><input type="range" id="tScrub" min="0" max="0" value="0" aria-label="Step position"></div>
     <span id="tLabel" class="tlabel"></span>
+  </div>
+  <div id="actionbar" class="actionbar">
+    <div class="pill-group" role="group" aria-label="Modes and export">
+      <button id="tQuiz" class="pill-btn" aria-pressed="false" title="Guess mode: pause at key moments and guess what happens" hidden>${icon(ICONS.quiz)}<span>Guess</span></button>
+      <button id="tRace" class="pill-btn" title="Algorithm race: two functions with the same input" hidden>${icon(ICONS.race)}<span>Race</span></button>
+      <button id="tRec" class="pill-btn rec-btn" title="Record the animation (GIF / MP4 / WebM)" hidden>${icon(ICONS.rec)}<span>Rec</span></button>
+    </div>
+    <div class="pill-group view-group" role="group" aria-label="View options">
+      <button id="tCam" class="pill-btn" aria-pressed="true" title="Camera mode: Follow keeps wide stages zoomed on the Gopher; Fit shows the whole stage">${icon(ICONS.camFollow, 'camIco')}<span id="tCamLabel">Follow</span></button>
+      <button id="tDetails" class="pill-btn" aria-pressed="false" title="Show or hide variables, code details, and block list">${icon(ICONS.details)}<span>Details</span></button>
+    </div>
   </div>
   <div id="quizCard" class="qcard" hidden></div>
   <div id="errCard" class="errcard" hidden></div>
@@ -68,7 +96,7 @@ export const TRACE_MARKUP = `<div id="tracebar" class="tracebar" hidden>
   <div id="inputbar" class="inputbar" hidden>
     <label for="inputBox">Input</label>
     <input id="inputBox" type="text" placeholder="input values, separated by commas (e.g. 25, Alice)" spellcheck="false" autocomplete="off">
-    <button id="inReroll" class="icon-btn" title="New random numbers for empty inputs" aria-label="New random numbers">${icon('M2 2h12v12H2zM5 4a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm6 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM8 7a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm-3 3a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm6 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2z')}</button>
+    <button id="inReroll" class="icon-btn" title="New random numbers for empty inputs" aria-label="New random numbers">${icon(ICONS.dice)}</button>
   </div>
   <p id="stepNote" class="step-note" hidden></p>`;
 
@@ -295,44 +323,103 @@ export class LoopPanel implements vscode.Disposable, vscode.WebviewViewProvider 
 </head>
 <body class="pic">
 <main class="app">
-  <header class="top">
-    <div class="title">
-      <span id="loopId" class="loop-id"></span>
-      <span id="kind" class="kind"></span>
-      <span id="stateChip" class="chip" hidden></span>
-    </div>
-    <code id="head" class="head"></code>
-    <p id="explain" class="explain"></p>
-  </header>
+  <div class="stage-col">
+    <header class="top">
+      <div class="title">
+        <span id="loopId" class="loop-id"></span>
+        <span id="kind" class="kind"></span>
+        <span id="stateChip" class="chip" hidden></span>
+      </div>
+      <code id="head" class="head"></code>
+      <p id="explain" class="explain"></p>
+    </header>
 
-  <div class="stage">
-    <canvas id="stage" width="768" height="384" aria-label="Pixel stage: the Gopher walks through every part of the code"></canvas>
-    <div id="grip" class="grip" title="Drag to resize the picture (double-click: full size)" hidden></div>
-    <div id="overlay" class="overlay" hidden>
-      <p id="overlayText"></p>
-      <button id="btnRestart" class="btn" hidden>Restart server</button>
+    <div class="stage">
+      <div id="stageFrame" class="stage-frame">
+        <div id="stageViewport" class="stage-viewport">
+          <canvas id="stage" width="768" height="384" aria-label="Pixel stage: the Gopher walks through every part of the code"></canvas>
+        </div>
+        <div id="grip" class="grip" title="Drag to resize the picture (double-click: full size)" hidden></div>
+        <div id="overlay" class="overlay" hidden>
+          <div class="overlay-card">
+            <p id="overlayText"></p>
+            <button id="btnRestart" class="btn primary" hidden>Restart server</button>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
-  ${TRACE_MARKUP}
-  <p id="note" class="note"></p>
+
+  <div class="dock">
+    ${TRACE_MARKUP}
+    <p id="note" class="note"></p>
+
+    <section id="partsSection">
+      <h2 id="partsTitle">Loop body</h2>
+      <ol id="parts" class="parts"></ol>
+    </section>
+    <section id="varsSection" hidden>
+      <h2>Variables</h2>
+      <div id="vars" class="vars"></div>
+    </section>
+    <section id="memSection" hidden>
+      <h2>Memory</h2>
+      <div id="mem" class="mem"></div>
+      <p class="mem-legend">Brown chest = variable, purple chest = data on the heap, rope = pointer (points to other data).</p>
+    </section>
+    <section id="outSection" hidden>
+      <h2>Output</h2>
+      <pre id="out" class="out"></pre>
+    </section>
+
+    <section id="navSection">
+      <h2 id="navTitle">Blocks in this file</h2>
+      <div id="nav" class="nav"></div>
+    </section>
+
+    <footer class="controls">
+      <div class="speed" role="group" aria-label="Speed">
+        <button data-speed="0.5">0.5×</button><button data-speed="1">1×</button><button data-speed="2">2×</button><button data-speed="4">4×</button>
+      </div>
+      <div class="ctrl-group" role="group" aria-label="Audio">
+        <button id="btnFx" class="pill-btn tog" aria-pressed="true" title="Sound effects">${icon(ICONS.fxOn, 'fxIco')}<span>Sound</span></button>
+        <button id="btnMus" class="pill-btn tog" aria-pressed="true" title="Background music">${icon(ICONS.musOn, 'musIco')}<span>Music</span></button>
+      </div>
+      <div class="ctrl-group ctrl-theme" role="group" aria-label="Appearance">
+        <label class="theme-pick" title="Background theme (the music changes with it)">
+          ${icon(ICONS.palette)}
+          <select id="themeSel" aria-label="Background theme">
+            <option value="auto">Auto</option><option value="day">Day</option><option value="night">Night</option><option value="cave">Cave</option><option value="beach">Beach</option>
+          </select>
+        </label>
+        <button id="btnPixel" class="pill-btn tog" aria-pressed="true" title="Pixel-art background (turn off for a smooth background)">${icon(ICONS.pixel)}<span>Pixel</span></button>
+      </div>
+      <span id="sndHint" class="hint" hidden>Click the panel to turn on sound.</span>
+    </footer>
+  </div>
+
   <div id="recDialog" class="rec-dialog" hidden>
     <div class="rec-box" role="dialog" aria-label="Record the animation">
       <h2>Record the animation</h2>
       <div class="rec-row"><span>Frame</span>
-        <label><input type="radio" name="recFrame" value="stage" checked> Stage only</label>
-        <label><input type="radio" name="recFrame" value="reel"> Vertical (9:16 reel)</label>
+        <div class="seg-choice">
+          <label><input type="radio" name="recFrame" value="stage" checked><span>Stage only</span></label>
+          <label><input type="radio" name="recFrame" value="reel"><span>Vertical (9:16 reel)</span></label>
+        </div>
       </div>
       <div class="rec-row"><span>Format</span>
-        <label><input type="radio" name="recFormat" value="gif" checked> GIF</label>
-        <label><input type="radio" name="recFormat" value="mp4"> MP4</label>
-        <label><input type="radio" name="recFormat" value="webm"> WebM</label>
+        <div class="seg-choice">
+          <label><input type="radio" name="recFormat" value="gif" checked><span>GIF</span></label>
+          <label><input type="radio" name="recFormat" value="mp4"><span>MP4</span></label>
+          <label><input type="radio" name="recFormat" value="webm"><span>WebM</span></label>
+        </div>
       </div>
       <div class="rec-row" id="recTitleRow"><span>Title</span><input id="recTitle" type="text" maxlength="40" spellcheck="false"></div>
       <p id="recNote" class="rec-note"></p>
       <div id="recProgress" class="rec-progress" hidden><div id="recBar"></div></div>
       <div class="rec-actions">
-        <button id="recGo" class="btn primary">Record</button>
         <button id="recCancel" class="btn">Cancel</button>
+        <button id="recGo" class="btn primary">Record</button>
       </div>
     </div>
   </div>
@@ -343,54 +430,19 @@ export class LoopPanel implements vscode.Disposable, vscode.WebviewViewProvider 
       <p class="rec-note">Pick 2 functions. Both get the same random list and run side by side.</p>
       <div id="raceList" class="race-list"></div>
       <div class="rec-row"><span>List length</span>
-        <label><input type="radio" name="raceN" value="6"> 6</label>
-        <label><input type="radio" name="raceN" value="8" checked> 8</label>
-        <label><input type="radio" name="raceN" value="10"> 10</label>
+        <div class="seg-choice">
+          <label><input type="radio" name="raceN" value="6"><span>6</span></label>
+          <label><input type="radio" name="raceN" value="8" checked><span>8</span></label>
+          <label><input type="radio" name="raceN" value="10"><span>10</span></label>
+        </div>
       </div>
       <p id="raceNote" class="rec-note"></p>
       <div class="rec-actions">
-        <button id="raceGo" class="btn primary">Start race</button>
         <button id="raceCancel" class="btn">Cancel</button>
+        <button id="raceGo" class="btn primary">Start race</button>
       </div>
     </div>
   </div>
-
-  <section id="partsSection">
-    <h2 id="partsTitle">Loop body</h2>
-    <ol id="parts" class="parts"></ol>
-  </section>
-  <section id="varsSection" hidden>
-    <h2>Variables</h2>
-    <div id="vars" class="vars"></div>
-  </section>
-  <section id="memSection" hidden>
-    <h2>Memory</h2>
-    <div id="mem" class="mem"></div>
-    <p class="mem-legend">Brown chest = variable, purple chest = data on the heap, rope = pointer (points to other data).</p>
-  </section>
-  <section id="outSection" hidden>
-    <h2>Output</h2>
-    <pre id="out" class="out"></pre>
-  </section>
-
-  <section id="navSection">
-    <h2 id="navTitle">Blocks in this file</h2>
-    <div id="nav" class="nav"></div>
-  </section>
-
-  <footer class="controls">
-    <div class="speed" role="group" aria-label="Speed">
-      <button data-speed="0.5">0.5×</button><button data-speed="1">1×</button><button data-speed="2">2×</button><button data-speed="4">4×</button>
-    </div>
-    <button id="btnFx" class="btn tog" aria-pressed="true" title="Sound effects">Sound</button>
-    <button id="btnMus" class="btn tog" aria-pressed="true" title="Background music">Music</button>
-    <label class="theme-pick" title="Background theme (the music changes with it)">🎨
-      <select id="themeSel" aria-label="Background theme">
-        <option value="auto">Match VS Code</option><option value="day">Day</option><option value="night">Night</option><option value="cave">Cave</option><option value="beach">Beach</option>
-      </select></label>
-    <label class="pixel-pick" title="Pixel-art background (turn off for a smooth background)"><input type="checkbox" id="pixelChk" checked> Pixel</label>
-    <span id="sndHint" class="hint" hidden>Click the panel to turn on sound.</span>
-  </footer>
 </main>
 ${scripts}
 </body>

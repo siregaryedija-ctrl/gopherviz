@@ -62,8 +62,15 @@
   };
   const BRANCH = { 'if': 'if', 'else-if': 'else if', 'else': 'else', 'case': 'case', 'default': 'default' };
 
+  const FX_ON = 'M2 6h3l4-3v10L5 10H2V6zm9.2-1.2 1.1-1.1a6 6 0 0 1 0 8.6l-1.1-1.1a4.5 4.5 0 0 0 0-6.4zm-1.8 1.8 1-1a3 3 0 0 1 0 4.8l-1-1a1.5 1.5 0 0 0 0-2.8z';
+  const FX_OFF = 'M2 6h3l4-3v10L5 10H2V6zm9 0.5 1.1-1.1 1.4 1.4 1.4-1.4 1.1 1.1-1.4 1.4 1.4 1.4-1.1 1.1-1.4-1.4-1.4 1.4-1.1-1.1 1.4-1.4z';
+  const MUS_ON = 'M6 12.5a2 2 0 1 1-1.5-1.9V4l8-1.5V11a2 2 0 1 1-1.5-1.9V4.8L6 5.8v6.7z';
+  const MUS_OFF = 'M6 12.5a2 2 0 1 1-1.5-1.9V6.5l1.5 1.5v4.5zm6.5-1.5a2 2 0 0 1-1.5 1.9V9.8l1.5 1.2zm0-8.5V8l-1.5-1.5V4.8L7.4 5.5 6.2 4.3 12.5 2.5zM2.3 2.3l1.1-1.1 11.4 11.4-1.1 1.1L2.3 2.3z';
+  const CAM_FOLLOW = 'M2 5V2h3v1.5H3.5V5H2zm9-3h3v3h-1.5V3.5H11V2zM2 11v3h3v-1.5H3.5V11H2zm10.5 0v1.5H11V14h3v-3h-1.5zM8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z';
+  const CAM_FIT = 'M2 6V2h4v1.5H3.5V6H2zm8-4h4v4h-1.5V3.5H10V2zM2 10v4h4v-1.5H3.5V10H2zm10.5 0v2.5H10V14h4v-4h-1.5z';
+
   let state = null;
-  let config = { speed: 1, sound: true, music: true, details: false, size: 100, theme: 'auto', pixelBg: true, musicFiles: {} };
+  let config = { speed: 1, sound: true, music: true, details: false, size: 100, theme: 'auto', pixelBg: true, camera: 'follow', musicFiles: {} };
   let blocks = [], loops = [];
   let currentBlock = null, currentLoop = null, blockKey = '';
   let traceNote = ''; // peringatan dari trace mode struktur
@@ -94,21 +101,35 @@
     else if (m.type === 'musicFile') applyMusicFile(m);
   });
 
+  function setSvgPath(id, d) {
+    const el = $(id);
+    if (el && el.firstElementChild) el.firstElementChild.setAttribute('d', d);
+  }
+
   function applyConfig(m) {
+    const cam = m.camera === 'fit' ? 'fit' : 'follow';
+    if (config.details !== !!m.details || config.camera !== cam) fitKey = '';
     config = {
       speed: m.speed, sound: m.sound, music: m.music, details: !!m.details, size: m.size || 100,
-      theme: m.theme || 'auto', pixelBg: m.pixelBg !== false, musicFiles: m.musicFiles || {}, // nama tema lama sudah dipetakan ekstensi
+      theme: m.theme || 'auto', pixelBg: m.pixelBg !== false, camera: cam, musicFiles: m.musicFiles || {}, // nama tema lama sudah dipetakan ekstensi
     };
     applyTheme();
     stageScale = P_clamp(config.size / 100, 0.25, 1);
-    // Bawaan: panel hanya gambar (keputusan user 2026-10-07); teks penjelasan lewat setting gopherviz.details.
+    // Bawaan: panel hanya gambar (keputusan user 2026-10-07); rincian dapat dibuka cepat lewat tombol Details.
     document.body.classList.toggle('pic', !config.details);
+    $('tDetails').setAttribute('aria-pressed', String(config.details));
+    $('tCam').setAttribute('aria-pressed', String(config.camera === 'follow'));
+    $('tCamLabel').textContent = config.camera === 'follow' ? 'Follow' : 'Fit';
+    setSvgPath('camIco', config.camera === 'follow' ? CAM_FOLLOW : CAM_FIT);
+    $('btnPixel').setAttribute('aria-pressed', String(config.pixelBg));
     level.speed = config.speed;
     snd.setFx(config.sound);
     snd.setMus(config.music);
     document.querySelectorAll('[data-speed]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.speed === config.speed)));
     $('btnFx').setAttribute('aria-pressed', String(config.sound));
     $('btnMus').setAttribute('aria-pressed', String(config.music));
+    setSvgPath('fxIco', config.sound ? FX_ON : FX_OFF);
+    setSvgPath('musIco', config.music ? MUS_ON : MUS_OFF);
     $('sndHint').hidden = snd.ready() || (!config.sound && !config.music);
   }
 
@@ -127,7 +148,7 @@
     G.theme.set(name, config.pixelBg);
     snd.setSong(name);
     $('themeSel').value = config.theme || 'auto';
-    $('pixelChk').checked = config.pixelBg;
+    $('btnPixel').setAttribute('aria-pressed', String(config.pixelBg));
     if (config.musicFiles[name]) {
       if (musicUrls[name]) snd.setFile(musicUrls[name]);
       else { snd.setFile(null); vscode.postMessage({ type: 'musicFile', theme: name }); }
@@ -147,10 +168,18 @@
     applyTheme();
     vscode.postMessage({ type: 'setConfig', key: 'theme', value: config.theme });
   });
-  $('pixelChk').addEventListener('change', () => {
-    config.pixelBg = $('pixelChk').checked;
+  $('btnPixel').addEventListener('click', () => {
+    config.pixelBg = !config.pixelBg;
     applyTheme();
     vscode.postMessage({ type: 'setConfig', key: 'pixelBg', value: config.pixelBg });
+  });
+  $('tDetails').addEventListener('click', () => {
+    applyConfig({ ...config, details: !config.details });
+    vscode.postMessage({ type: 'setConfig', key: 'details', value: config.details });
+  });
+  $('tCam').addEventListener('click', () => {
+    applyConfig({ ...config, camera: config.camera === 'follow' ? 'fit' : 'follow' });
+    vscode.postMessage({ type: 'setConfig', key: 'camera', value: config.camera });
   });
   // VS Code berganti tema terang/gelap: tema "auto" ikut berganti
   new MutationObserver(() => { if (config.theme === 'auto' && G.theme.name !== themeName()) applyTheme(); })
@@ -179,7 +208,7 @@
       currentLoop = loop;
       stopTrace(); // kode berubah: trace lama tidak berlaku, tampilkan struktur sampai trace baru datang
       level.setLoop(loop);
-      if (block && (block.kind === 'if' || block.kind === 'switch')) branch.setBlock(block);
+      if (block && (block.kind === 'if' || block.kind === 'switch')) branch.setBlock(block, sceneLang());
       if (block && block.kind === 'func') func.setBlock(block, blocks);
       if (block && block.kind === 'class') cls.setBlock(block);
       renderParts();
@@ -412,6 +441,14 @@
     $('inputbar').hidden = !readsInput && !$('inputBox').value;
   }
 
+  function syncActionButtons() {
+    const show = tp.active && !raceView.active;
+    $('tQuiz').hidden = !show;
+    $('tRace').hidden = !show;
+    $('tRec').hidden = !show;
+    $('tCam').hidden = raceView.active;
+  }
+
   function applyTrace(m) {
     if (!currentBlock || m.blockId !== currentBlock.id) return; // trace untuk blok lain
     tp.code = m.code || null; // isi file: potongan kode di rekaman reel
@@ -456,13 +493,16 @@
     level.mode = 'trace'; // hentikan animasi struktur (dan suaranya) di belakang layar
     tp.trace = tr;
     tp.view = tp.r.prepare(tr);
+    tp.hasOutput = tp.view.some(v => (v.group || [v.step]).some(s => !!s.output));
     tp.boost = boostOf(tp.view);
     tp.active = true;
     tp.playing = true;
+    userScrollUntil = 0;
     $('tracebar').hidden = false;
     $('stepNote').hidden = false;
     $('varsSection').hidden = false;
     $('tScrub').max = String(tp.view.length - 1);
+    syncActionButtons();
     goto(0, false);
     syncPlay();
     renderNote([]);
@@ -526,8 +566,11 @@
     if (tp.active || level.mode === 'trace') level.stopTrace();
     tp.active = false;
     tp.trace = null;
+    tp.hasOutput = false;
     traceNote = '';
     for (const id of ['tracebar', 'stepNote', 'varsSection', 'memSection', 'outSection', 'errCard', 'quizCard', 'raceCard']) $(id).hidden = true;
+    $('tScrub').style.setProperty('--pct', '0%');
+    syncActionButtons();
     quiz.open = null;
     raceView.stop(); // kode berubah: hasil lomba lama tidak berlaku
     tp.outLen = 0;
@@ -540,6 +583,7 @@
     tp.i = Math.max(0, Math.min(i, tp.view.length - 1));
     tp.el = 0;
     tp.hold = 0;
+    userScrollUntil = 0;
     tp.cues = tp.p.cues(tp.i).sort((a, b) => a.t - b.t);
     tp.ci = silent ? tp.cues.length : 0;
     stepUI();
@@ -590,21 +634,25 @@
       }).join('') || '<span class="muted">No variables yet.</span>';
     }
 
-    // output kumulatif sampai langkah ini; kotak selalu tampil selama trace, garis hijau saat output bertambah
+    // output kumulatif sampai langkah ini; disembunyikan otomatis bila program tidak mencetak apa pun
     let out = '';
     for (let k = 0; k <= tp.i; k++) {
       const vk = tp.view[k];
       for (const st of vk.group || [vk.step]) out += st.output || '';
     }
-    $('outSection').hidden = false;
-    $('out').textContent = out || '—';
-    $('out').classList.toggle('empty', !out);
-    $('out').scrollTop = $('out').scrollHeight;
-    if (out.length > (tp.outLen || 0)) {
-      const sec = $('outSection');
-      sec.classList.remove('fresh');
-      void sec.offsetWidth; // mulai ulang animasi
-      sec.classList.add('fresh');
+    if (!tp.hasOutput) {
+      $('outSection').hidden = true;
+    } else {
+      $('outSection').hidden = false;
+      $('out').textContent = out || 'Waiting for output…';
+      $('out').classList.toggle('empty', !out);
+      $('out').scrollTop = $('out').scrollHeight;
+      if (out.length > (tp.outLen || 0)) {
+        const sec = $('outSection');
+        sec.classList.remove('fresh');
+        void sec.offsetWidth; // mulai ulang animasi
+        sec.classList.add('fresh');
+      }
     }
     tp.outLen = out.length;
 
@@ -614,10 +662,12 @@
     highlightPart(partOf(s.line, s));
     highlightPhase(currentLoop && s.loop === currentLoop.id ? { init: 'init', cond: 'cond', post: 'post' }[s.phase] || null : null);
 
-    let label = `Step ${tp.i + 1}/${tp.view.length}`;
-    if (v.cmpCount != null && tp.stats) label += ` · compares ${v.cmpCount} · swaps ${v.swpCount}`;
+    let label = `${tp.i + 1} / ${tp.view.length}`;
+    if (v.cmpCount != null && tp.stats) label += ` · ${v.cmpCount} cmp · ${v.swpCount} swp`;
     $('tLabel').textContent = label;
     $('tScrub').value = String(tp.i);
+    const max = Math.max(0, tp.view.length - 1);
+    $('tScrub').style.setProperty('--pct', `${max > 0 ? (tp.i / max) * 100 : 0}%`);
   }
 
   function syncPlay() {
@@ -695,40 +745,63 @@
   // ---------- ukuran & tata letak gambar ----------
 
   const P_clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  let stageScale = 1, fitKey = '';
-  /** Lebar tampil canvas bila memenuhi ruang (skala 1): selebar kolomnya, setinggi sisa layar. */
-  function fullWidth() {
-    const cv = $('stage'), stage = cv.parentElement, aspect = cv.width / cv.height;
+  let stageScale = 1, fitKey = '', userScrollUntil = 0;
+  /** Ukuran tersedia dan target lebar panggung pada skala 1. */
+  function stageMetrics() {
+    const cv = $('stage'), stage = $('stageFrame').parentElement, aspect = cv.width / cv.height;
     const wide = document.body.classList.contains('wide');
-    const availW = Math.max(60, stage.clientWidth - 4);
-    const availH = Math.max(80, window.innerHeight - (wide ? 24 : 150)) - 4;
-    return Math.min(availW, availH * aspect);
+    const topEl = document.querySelector('.top');
+    const topH = wide && config.details && topEl && !topEl.hidden ? topEl.offsetHeight + 10 : 0;
+    const availW = Math.max(60, stage.clientWidth - 2);
+    const availH = Math.max(80, window.innerHeight - (wide ? 20 + topH : config.details ? 225 : 170)) - 2;
+    const fitW = Math.min(availW, availH * aspect);
+    const followWide = config.camera === 'follow' && !raceView.active && aspect > 2.2;
+    const targetW = followWide
+      ? Math.max(fitW, Math.round(Math.min(availH, Math.max(190, Math.round(availW / 2.05))) * aspect))
+      : fitW;
+    return { availW, availH, aspect, fitW, followWide, baseW: targetW, topH };
   }
-  /** Ukuran tampil canvas + posisi pegangan; dipanggil tiap frame (murah: hanya berubah bila perlu). */
+  /** Ukuran tampil canvas; dipanggil tiap frame (murah: hanya berubah bila perlu). */
   function fitStage() {
-    const cv = $('stage');
+    const cv = $('stage'), stage = $('stageFrame').parentElement;
     const W = window.innerWidth, H = window.innerHeight;
     document.body.classList.toggle('wide', W >= 560 && W > H * 1.7);
-    const key = [W, H, cv.width, cv.height, stageScale, cv.parentElement.clientWidth, document.body.className].join();
+    const topEl = document.querySelector('.top');
+    const topH = config.details && topEl && !topEl.hidden ? topEl.offsetHeight : 0;
+    const key = [W, H, cv.width, cv.height, stageScale, stage.clientWidth, topH, document.body.className, config.camera, raceView.active].join();
     if (key === fitKey) return;
     fitKey = key;
-    const w = Math.round(fullWidth() * stageScale), h = Math.round(w * cv.height / cv.width);
+    const { aspect, baseW } = stageMetrics();
+    const w = Math.round(baseW * stageScale), h = Math.round(w / aspect);
     cv.style.width = w + 'px';
     cv.style.height = h + 'px';
     const grip = $('grip');
-    if (grip) {
-      grip.hidden = false;
-      grip.style.left = (cv.offsetLeft + cv.offsetWidth - 16) + 'px';
-      grip.style.top = (cv.offsetTop + cv.offsetHeight - 16) + 'px';
-    }
+    if (grip) grip.hidden = false;
+  }
+  /** Kamera Follow: geser viewport mengikuti posisi Gopher bila panggung lebih lebar dari layar. */
+  function syncCamera(dt) {
+    const vp = $('stageViewport'), cv = $('stage');
+    if (!vp || vp.scrollWidth <= vp.clientWidth + 2 || config.camera !== 'follow' || raceView.active) return;
+    if (performance.now() < userScrollUntil) return;
+    const fx = cv.__focusX;
+    if (fx == null) return;
+    const target = P_clamp(fx * vp.scrollWidth - vp.clientWidth / 2, 0, vp.scrollWidth - vp.clientWidth);
+    const alpha = Math.min(1, Math.max(0.08, dt * 0.012));
+    if (Math.abs(target - vp.scrollLeft) > 0.5) vp.scrollLeft += (target - vp.scrollLeft) * alpha;
+  }
+  if ($('stageViewport')) {
+    const vp = $('stageViewport');
+    const pauseFollow = () => { userScrollUntil = performance.now() + 1500; };
+    vp.addEventListener('wheel', pauseFollow, { passive: true });
+    vp.addEventListener('pointerdown', pauseFollow, { passive: true });
   }
   // seret pojok kanan bawah gambar: perkecil/perbesar (25%..100% dari ruang yang ada)
   if ($('grip')) {
     const grip = $('grip');
     let drag = null;
     grip.addEventListener('pointerdown', e => {
-      const cv = $('stage');
-      drag = { x: e.clientX, y: e.clientY, w: cv.offsetWidth - 4, full: fullWidth(), aspect: cv.width / cv.height };
+      const cv = $('stage'), m = stageMetrics();
+      drag = { x: e.clientX, y: e.clientY, w: cv.offsetWidth, full: m.baseW, aspect: m.aspect };
       grip.setPointerCapture(e.pointerId);
       grip.classList.add('drag');
       e.preventDefault();
@@ -880,11 +953,36 @@
     else setQuiz(false);
   });
   document.addEventListener('keydown', e => {
-    if (!quiz.open || e.target.tagName === 'INPUT') return;
-    const k = '1234'.indexOf(e.key) >= 0 ? '1234'.indexOf(e.key) : 'abcd'.indexOf(e.key.toLowerCase());
-    if (k >= 0 && quiz.open.picked == null) { quizAnswer(k); e.preventDefault(); }
-    else if (e.key === 'Enter' && quiz.open.picked != null) { quizNext(); e.preventDefault(); }
+    if (e.key === 'Escape') {
+      if (!$('recDialog').hidden) {
+        if (recording) recCancel = true;
+        else $('recDialog').hidden = true;
+        e.preventDefault();
+        return;
+      }
+      if (!$('raceDialog').hidden) {
+        $('raceDialog').hidden = true;
+        e.preventDefault();
+        return;
+      }
+    }
+    const tag = (e.target && e.target.tagName) || '';
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag)) return;
+    if (quiz.open) {
+      const k = '1234'.indexOf(e.key) >= 0 ? '1234'.indexOf(e.key) : 'abcd'.indexOf(e.key.toLowerCase());
+      if (k >= 0 && quiz.open.picked == null) { quizAnswer(k); e.preventDefault(); }
+      else if (e.key === 'Enter' && quiz.open.picked != null) { quizNext(); e.preventDefault(); }
+      return;
+    }
+    if (!tp.active || raceView.active || !$('recDialog').hidden || !$('raceDialog').hidden) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === ' ') { $('tPlay').click(); e.preventDefault(); }
+    else if (e.key === 'ArrowLeft') { $('tPrev').click(); e.preventDefault(); }
+    else if (e.key === 'ArrowRight') { $('tNext').click(); e.preventDefault(); }
+    else if (e.key === 'r' || e.key === 'R') { $('tRestart').click(); e.preventDefault(); }
   });
+  $('recDialog').addEventListener('click', e => { if (e.target === $('recDialog') && !recording) $('recDialog').hidden = true; });
+  $('raceDialog').addEventListener('click', e => { if (e.target === $('raceDialog')) $('raceDialog').hidden = true; });
 
   // ---------- lomba algoritma (Fase 12c) ----------
 
@@ -936,6 +1034,7 @@
     raceView.start(res, blocks, loops);
     raceShown = false;
     for (const id of ['tracebar', 'errCard', 'quizCard', 'stepNote']) $(id).hidden = true;
+    syncActionButtons();
     const names = raceView.lanes.map(l => l.name);
     $('raceTitle').textContent = `RACE · ${names.join(' vs ')}`;
     $('raceInput').textContent = `Same input for both (n = ${res.input.length}): [${res.input.join(', ')}]`;
@@ -974,6 +1073,7 @@
   function exitRace() {
     raceView.stop();
     $('raceCard').hidden = true;
+    syncActionButtons();
     if (tp.active) { $('tracebar').hidden = false; $('stepNote').hidden = false; goto(tp.i, true); tp.el = tp.p.duration(tp.i); }
   }
   $('racePlay').addEventListener('click', () => { raceView.playing = !raceView.playing; $('racePlay').textContent = raceView.playing ? 'Pause' : 'Play'; });
@@ -1163,6 +1263,7 @@
       (!tp.active || tp.playing);
     snd.music(config.music && playing);
     fitStage();
+    syncCamera(dt);
     requestAnimationFrame(frame);
   }
 
