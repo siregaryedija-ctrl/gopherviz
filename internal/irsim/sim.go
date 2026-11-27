@@ -110,9 +110,16 @@ func Trace(res *lang.Result, blockID string, opt Options) (tr trace.Trace) {
 			tr.Class = classInfo(res, c)
 		}
 	}
-	mk := func() *interp {
+	mk := func(langOverride string) *interp {
+		l := res.Scene.Language
+		s := sem
+		if langOverride != "" && langOverride != l {
+			if os, ok := semFor(langOverride); ok {
+				l, s = langOverride, os
+			}
+		}
 		it := &interp{
-			lang: res.Scene.Language, sem: sem, res: res, src: res.Src,
+			lang: l, sem: s, res: res, src: res.Src,
 			globals: newEnv(nil, true), budget: opt.Budget, rng: rand.New(rand.NewSource(opt.Seed)),
 			rec:   &recorder{focus: node, maxSteps: opt.MaxSteps, maxIter: opt.MaxIter, coll: coll, graphSpec: gspec, gridSpec: grid, treeSpec: tree, obj: obj},
 			funcs: map[string][]*Fn{}, classes: map[string]*Class{}, macros: map[string]Value{}, classOf: map[*Fn]*Class{},
@@ -122,13 +129,13 @@ func Trace(res *lang.Result, blockID string, opt Options) (tr trace.Trace) {
 		it.globals.global = true
 		it.newModules(opt.Files)
 		it.budget0 = opt.Budget
-		it.asyncUsed = usesAsync(res.Scene.Language, res.Src)
+		it.asyncUsed = usesAsync(l, res.Src)
 		if _, isFn := node.(*ir.Func); isFn && opt.Call != nil {
 			it.raceSpec = opt.Call
 		}
 		return it
 	}
-	it := mk()
+	it := mk("")
 	if opt.outHook != nil {
 		it.rec.all = &strings.Builder{}
 	}
@@ -147,7 +154,11 @@ func Trace(res *lang.Result, blockID string, opt Options) (tr trace.Trace) {
 		// blok fokus tidak tercapai dari file ini sendiri (mis. modul yang hanya berisi fungsi):
 		// jalankan program dari file yang meng-import-nya
 		for _, p := range importers(res, opt.Files) {
-			it2 := mk()
+			l := ""
+			if res.Scene.Language == "c" && lang.Detect(p) == "cpp" {
+				l = "cpp"
+			}
+			it2 := mk(l)
 			entry := it2.loadModule(p)
 			if entry == nil {
 				continue
@@ -161,7 +172,7 @@ func Trace(res *lang.Result, blockID string, opt Options) (tr trace.Trace) {
 		}
 	}
 	if !it.rec.reached && reason == "" && it.raceSpec == nil {
-		it = mk()
+		it = mk("")
 		reason = it.run(node, true) // fungsi yang tidak dipanggil: parameter tidak diketahui
 	}
 	r := it.rec
@@ -284,7 +295,7 @@ func (it *interp) finalStep(x thrown, msg string) {
 	if x.depth > 0 { // tumpukan panggilan sudah terurai: catat di lantai tempat error terjadi
 		it.rec.depth = x.depth - 1
 	}
-	it.rec.add(trace.Step{Phase: trace.PhaseExit, Line: line, Reason: trace.ReasonPanic, Note: note, Err: it.errInfo(x, msg)}, nil, func() ([]string, []string) { return nil, nil })
+	it.rec.add(trace.Step{Phase: trace.PhaseExit, Line: line, File: x.file, Reason: trace.ReasonPanic, Note: note, Err: it.errInfo(x, msg)}, nil, func() ([]string, []string) { return nil, nil })
 }
 
 func (it *interp) uncaughtNote(msg string) string {
@@ -328,12 +339,8 @@ func (it *interp) runProgram() {
 			_ = ret
 		}
 	case "java":
-		it.javaSiblings() // class lain di folder yang sama (satu package); class file ini menang bila namanya sama
-		for _, s := range body {
-			if c, ok := s.(*ir.Class); ok {
-				it.defineClass(c, it.globals)
-			}
-		}
+		sibs := it.javaSiblings() // class lain di folder yang sama (satu package); class file ini menang bila namanya sama
+		it.defineJavaClasses(entry, sibs)
 		for _, s := range body {
 			c, ok := s.(*ir.Class)
 			if !ok {

@@ -59,6 +59,9 @@ func (it *interp) saveCtx() asyncCtx {
 func (it *interp) restoreCtx(c asyncCtx) {
 	it.depth, it.rec.depth, it.rec.active, it.quiet = c.depth, c.recDepth, c.active, c.quiet
 	it.rec.frames, it.cur, it.jsStack = c.frames, c.cur, c.jsStack
+	if c.cur != nil && c.cur.res != nil {
+		it.src = c.cur.res.Src
+	}
 }
 
 var reAsyncSrc = regexp.MustCompile(`\b(setTimeout|setInterval|Promise|async|await|queueMicrotask)\b|\.then\(`)
@@ -240,7 +243,7 @@ func (it *interp) awaitCoro(c *coro, v Value, at ir.Node) Value {
 	it.restoreCtx(mine)
 	it.curCoro = c
 	if rejected {
-		panic(thrown{v: got, msg: it.exceptionText(got), at: at, depth: it.rec.depth + 1})
+		panic(thrown{v: got, msg: it.exceptionText(got), at: at, depth: it.rec.depth + 1, file: it.curFile()})
 	}
 	return got
 }

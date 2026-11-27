@@ -123,9 +123,21 @@ func (it *interp) warn(msg string) { it.rec.warn(msg) }
 
 func (it *interp) recording() bool { return it.rec.on() && it.quiet == 0 }
 
+func (it *interp) curFile() string {
+	if it.cur != nil {
+		return it.cur.name
+	}
+	return ""
+}
+
 func (it *interp) insideFocus(n ir.Node) bool {
 	f := it.rec.focus
 	if f == nil || n == nil {
+		return false
+	}
+	if m := it.modOf(n); m != nil && m != it.focusMod {
+		return false
+	} else if m == nil && it.cur != nil && it.cur != it.focusMod {
 		return false
 	}
 	fs, ns := f.Span(), n.Span()
@@ -136,7 +148,7 @@ func (it *interp) insideFocus(n ir.Node) bool {
 func (it *interp) throw(at ir.Node, class, msg string) {
 	ctx := it.takeErrCtx(at)
 	v := it.sem.newError(it, class, msg)
-	panic(thrown{v: v, msg: class + ": " + msg, at: at, ctx: ctx, depth: it.rec.depth + 1})
+	panic(thrown{v: v, msg: class + ": " + msg, at: at, ctx: ctx, depth: it.rec.depth + 1, file: it.curFile()})
 }
 
 // ---------- perekaman ----------
@@ -719,7 +731,7 @@ func (it *interp) exec(s ir.Stmt, e *Env) flow {
 		}
 		msg := it.exceptionText(v)
 		it.step(n, e, it.text(n)+" → throw "+msg)
-		panic(thrown{v: v, msg: msg, at: n, depth: it.rec.depth + 1})
+		panic(thrown{v: v, msg: msg, at: n, depth: it.rec.depth + 1, file: it.curFile()})
 	case *ir.Try:
 		return it.execTry(n, e)
 	case *ir.Func:

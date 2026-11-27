@@ -685,7 +685,7 @@ func (it *interp) awaitValue(v Value, at ir.Node) Value {
 		case "fulfilled":
 			return val
 		case "rejected":
-			panic(thrown{v: val, msg: it.exceptionText(val), at: at, depth: it.rec.depth + 1})
+			panic(thrown{v: val, msg: it.exceptionText(val), at: at, depth: it.rec.depth + 1, file: it.curFile()})
 		}
 		if len(it.tasks) == 0 && len(it.timers) == 0 {
 			break

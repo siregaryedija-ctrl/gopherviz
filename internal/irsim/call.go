@@ -1364,7 +1364,11 @@ func (it *interp) defineClass(n *ir.Class, e *Env) *Class {
 	scope := newEnv(e, false)
 	scope.class = c
 	if n.Name != "" {
-		it.classes[n.Name] = c // tersedia untuk method yang merujuk kelasnya sendiri
+		if it.lang == "python" || it.lang == "javascript" || it.lang == "typescript" {
+			scope.define(n.Name, Value{k: kClass, c: c}) // terisolasi per modul (tidak membocor ke it.classes global)
+		} else {
+			it.classes[n.Name] = c // tersedia untuk method yang merujuk kelasnya sendiri
+		}
 	}
 	ordinal := 0
 	var javaEnums []func() // Java: konstanta enum dibuat setelah konstruktor dan field terdaftar
@@ -1515,13 +1519,13 @@ func (it *interp) findClass(name string, e *Env) *Class {
 	if i := strings.IndexByte(name, '<'); i >= 0 {
 		name = name[:i]
 	}
-	if c := it.classes[name]; c != nil {
-		return c
-	}
 	if e != nil {
 		if cell := e.lookup(name); cell != nil && cell.get().k == kClass {
 			return cell.get().c
 		}
+	}
+	if c := it.classes[name]; c != nil {
+		return c
 	}
 	if v, ok := it.sem.global(it, name); ok && v.k == kClass {
 		return v.c

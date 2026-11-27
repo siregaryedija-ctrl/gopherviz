@@ -54,7 +54,7 @@ func (it *interp) takeErrCtx(at ir.Node) *explain.Ctx {
 // fatal menghentikan program dengan crash yang tidak bisa ditangkap try/catch (mis. indeks di
 // luar batas di C/C++, stack overflow).
 func (it *interp) fatal(at ir.Node, name, msg string) {
-	panic(thrown{msg: name + ": " + msg, at: at, ctx: it.takeErrCtx(at), fatal: true, depth: it.rec.depth + 1})
+	panic(thrown{msg: name + ": " + msg, at: at, ctx: it.takeErrCtx(at), fatal: true, depth: it.rec.depth + 1, file: it.curFile()})
 }
 
 var reExcName = regexp.MustCompile(`^([A-Za-z_][\w.:]*)(?::\s*(.*))?$`)

@@ -330,7 +330,8 @@ type thrown struct {
 	// fatal: crash yang tidak bisa ditangkap try/catch (C/C++ perilaku tak terdefinisi,
 	// stack overflow di bahasa tanpa exception rekursi)
 	fatal bool
-	depth int // kedalaman lantai rekaman + 1 saat dilempar (0 = tidak diketahui)
+	depth int    // kedalaman lantai rekaman + 1 saat dilempar (0 = tidak diketahui)
+	file  string // nama file tempat exception dilempar (sebelum stack terurai)
 }
 
 type flowKind int

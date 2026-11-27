@@ -712,7 +712,7 @@ func (it *interp) evalUnary(n *ir.Unary, e *Env) Value {
 		return v
 	case "throw":
 		v := it.eval(n.X, e)
-		panic(thrown{v: v, msg: it.exceptionText(v), at: n, depth: it.rec.depth + 1})
+		panic(thrown{v: v, msg: it.exceptionText(v), at: n, depth: it.rec.depth + 1, file: it.curFile()})
 	case "new":
 		return it.eval(n.X, e)
 	case "$":
