@@ -357,9 +357,7 @@ func (it *interp) execSelect(n *ast.SelectStmt, e *env) flow {
 
 // ---------- sync ----------
 
-// syncCall menjalankan method sync.WaitGroup, sync.Mutex, sync.RWMutex, dan sync.Once.
-// Status disimpan di field pertama struct tiruan (lihat stub "sync" di analyzer).
-func (it *interp) syncCall(sel *ast.SelectorExpr, call *ast.CallExpr, e *env, typ, name string) []value {
+func (it *interp) syncTarget(sel *ast.SelectorExpr, e *env) *value {
 	x := it.eval(sel.X, e)
 	var cell *value
 	if x.k == kPtr {
@@ -370,6 +368,21 @@ func (it *interp) syncCall(sel *ast.SelectorExpr, call *ast.CallExpr, e *env, ty
 	if cell == nil || cell.k != kStruct || cell.st == nil || len(cell.st.fields) == 0 {
 		it.structural(fmt.Sprintf("%s is not simulated yet (line %d)", it.text(sel), it.line(sel)))
 	}
+	return cell
+}
+
+// syncCall menjalankan method sync.WaitGroup, sync.Mutex, sync.RWMutex, dan sync.Once.
+// Status disimpan di field pertama struct tiruan (lihat stub "sync" di analyzer).
+func (it *interp) syncCall(sel *ast.SelectorExpr, call *ast.CallExpr, e *env, typ, name string) []value {
+	cell := it.syncTarget(sel, e)
+	var args []value
+	if (typ == "WaitGroup" && name == "Add") || typ == "Once" {
+		args = it.args(call, e)
+	}
+	return it.syncApply(cell, sel, call, e, typ, name, args)
+}
+
+func (it *interp) syncApply(cell *value, sel *ast.SelectorExpr, call *ast.CallExpr, e *env, typ, name string, args []value) []value {
 	f := &cell.st.fields[0]
 	s := it.sch
 	label := it.text(sel.X)
@@ -382,11 +395,8 @@ func (it *interp) syncCall(sel *ast.SelectorExpr, call *ast.CallExpr, e *env, ty
 	switch typ + "." + name {
 	case "WaitGroup.Add", "WaitGroup.Done":
 		d := int64(-1)
-		if name == "Add" {
-			args := it.args(call, e)
-			if len(args) == 1 && args[0].k == kInt {
-				d = args[0].i
-			}
+		if name == "Add" && len(args) == 1 && args[0].k == kInt {
+			d = args[0].i
 		}
 		f.i += d
 		if f.i < 0 {
@@ -420,7 +430,6 @@ func (it *interp) syncCall(sel *ast.SelectorExpr, call *ast.CallExpr, e *env, ty
 			s.ready(q[0])
 		}
 	case "Once.Do":
-		args := it.args(call, e)
 		if !f.b && len(args) == 1 {
 			f.b = true
 			it.callValue(args[0], nil, call)

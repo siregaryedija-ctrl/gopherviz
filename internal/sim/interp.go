@@ -846,6 +846,10 @@ func (it *interp) execFor(n *ast.ForStmt, label string, e *env) flow {
 			it.add(trace.Step{Phase: trace.PhaseInit, Line: it.line(n), Note: it.effectNote(n.Init, initLHS(n.Init), scope)}, scope)
 		}
 	}
+	var loopVars []string
+	if as, ok := n.Init.(*ast.AssignStmt); ok && as.Tok == token.DEFINE && len(scope.order) > 0 {
+		loopVars = append([]string(nil), scope.order...)
+	}
 	for {
 		if n.Cond != nil {
 			c := it.cond(n.Cond, scope, "loop")
@@ -861,6 +865,13 @@ func (it *interp) execFor(n *ast.ForStmt, label string, e *env) flow {
 		f := it.exec(n.Body, scope)
 		if done, out := it.loopFlow(f, label, n, scope); done {
 			return out
+		}
+		if len(loopVars) > 0 { // Go 1.22: variabel loop baru setiap putaran
+			next := newEnv(e, false)
+			for _, name := range loopVars {
+				next.define(name, *scope.vars[name])
+			}
+			scope = next
 		}
 		if n.Post != nil {
 			it.exec2(n.Post, scope)
@@ -1379,16 +1390,31 @@ func (it *interp) deferCall(n *ast.DeferStmt, e *env) {
 	switch f := unparen(call.Fun).(type) {
 	case *ast.Ident:
 		if it.isBuiltin(f) {
-			d.run = func() { it.builtin(f.Name, call, e) }
+			if f.Name == "recover" {
+				d.hasRecover = true
+				d.run = func() { it.recoverValue(call) }
+				break
+			}
+			switch f.Name {
+			case "delete", "copy", "panic", "print", "println", "close":
+				args := it.args(call, e)
+				d.run = func() { it.builtinApply(f.Name, args, call) }
+			default:
+				d.run = func() { it.builtin(f.Name, call, e) }
+			}
 			break
 		}
 		fv := it.eval(f, e)
 		args := it.args(call, e)
 		d.run = func() { it.callValue(fv, args, call) }
-		d.hasRecover = fv.k == kFunc && fv.fn != nil && fv.fn.decl != nil && callsRecover(fv.fn.decl.Body)
+		d.hasRecover = fv.k == kFunc && fv.fn != nil &&
+			((fv.fn.decl != nil && callsRecover(fv.fn.decl.Body)) || (fv.fn.lit != nil && callsRecover(fv.fn.lit.Body)))
 	case *ast.SelectorExpr:
 		if typ := syncType(it.p.Info.Selections[f]); typ != "" {
-			d.run = func() { it.syncCall(f, call, e, typ, f.Sel.Name) }
+			cell := it.syncTarget(f, e)
+			args := it.args(call, e)
+			method := f.Sel.Name
+			d.run = func() { it.syncApply(cell, f, call, e, typ, method, args) }
 			break
 		}
 		if pn, ok := it.p.Info.Uses[identOf(f.X)].(*types.PkgName); ok {

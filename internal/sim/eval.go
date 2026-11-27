@@ -811,34 +811,6 @@ func (it *interp) builtin(name string, n *ast.CallExpr, e *env) (res []value) {
 			return one(it.newChan(size))
 		}
 		return one(unknown("make for this type is not simulated yet"))
-	case "delete":
-		m := it.eval(n.Args[0], e)
-		if m.k == kMap && m.m != nil {
-			k := it.eval(n.Args[1], e)
-			m.m.del(k)
-			if id, ok := n.Args[0].(*ast.Ident); ok && id.Name == it.rec.coll && it.recording() {
-				it.rec.op(trace.Op{Op: trace.OpDelete, A: -1, Key: format(k)})
-			}
-		}
-		return nil
-	case "copy":
-		dst, src := it.eval(n.Args[0], e), it.eval(n.Args[1], e)
-		if dst.k != kSlice || dst.sl == nil {
-			return one(intV(0))
-		}
-		var from []value
-		if src.k == kString {
-			for i := 0; i < len(src.s); i++ {
-				from = append(from, intV(int64(src.s[i])))
-			}
-		} else {
-			from = append([]value(nil), src.sl.elems()...)
-		}
-		c := min(dst.sl.len, len(from))
-		for i := 0; i < c; i++ {
-			*dst.sl.at(i) = from[i]
-		}
-		return one(intV(int64(c)))
 	case "min", "max":
 		var best value
 		for i, a := range n.Args {
@@ -856,18 +828,61 @@ func (it *interp) builtin(name string, n *ast.CallExpr, e *env) (res []value) {
 			}
 		}
 		return one(best)
-	case "panic":
-		v := it.eval(n.Args[0], e)
-		it.raise(n, v, "panic: "+format(it.stringer(v, n)))
-	case "recover":
-		return one(it.recoverValue(n))
 	case "new":
 		cell := zeroOf(it.p.Info.Types[n.Args[0]].Type)
 		return one(it.newPtr(&cell))
+	case "delete", "copy", "panic", "recover", "print", "println", "close":
+		return it.builtinApply(name, it.args(n, e), n)
+	}
+	return one(unknown(fmt.Sprintf("built-in function %s is not simulated yet", name)))
+}
+
+// builtinApply menjalankan builtin ber-efek samping dengan argumen yang sudah dievaluasi
+// (dipakai bersama oleh panggilan biasa dan defer agar argumen defer dievaluasi saat pendaftaran).
+func (it *interp) builtinApply(name string, args []value, n *ast.CallExpr) (res []value) {
+	defer guardRuntime(&res, name)
+	one := func(v value) []value { return []value{v} }
+	switch name {
+	case "delete":
+		if len(args) >= 2 && args[0].k == kMap && args[0].m != nil {
+			args[0].m.del(args[1])
+			if len(n.Args) > 0 {
+				if id, ok := n.Args[0].(*ast.Ident); ok && id.Name == it.rec.coll && it.recording() {
+					it.rec.op(trace.Op{Op: trace.OpDelete, A: -1, Key: format(args[1])})
+				}
+			}
+		}
+		return nil
+	case "copy":
+		if len(args) < 2 || args[0].k != kSlice || args[0].sl == nil {
+			return one(intV(0))
+		}
+		dst, src := args[0], args[1]
+		var from []value
+		if src.k == kString {
+			for i := 0; i < len(src.s); i++ {
+				from = append(from, intV(int64(src.s[i])))
+			}
+		} else if src.k == kSlice && src.sl != nil {
+			from = append([]value(nil), src.sl.elems()...)
+		}
+		c := min(dst.sl.len, len(from))
+		for i := 0; i < c; i++ {
+			*dst.sl.at(i) = from[i]
+		}
+		return one(intV(int64(c)))
+	case "panic":
+		v := value{}
+		if len(args) > 0 {
+			v = args[0]
+		}
+		it.raise(n, v, "panic: "+format(it.stringer(v, n)))
+	case "recover":
+		return one(it.recoverValue(n))
 	case "print", "println":
-		var parts []string
-		for _, a := range n.Args {
-			parts = append(parts, format(it.eval(a, e)))
+		parts := make([]string, len(args))
+		for i, a := range args {
+			parts[i] = format(a)
 		}
 		sep, end := "", ""
 		if name == "println" {
@@ -876,7 +891,9 @@ func (it *interp) builtin(name string, n *ast.CallExpr, e *env) (res []value) {
 		it.output(strings.Join(parts, sep) + end)
 		return nil
 	case "close":
-		it.chanClose(it.eval(n.Args[0], e), n)
+		if len(args) > 0 {
+			it.chanClose(args[0], n)
+		}
 		return nil
 	}
 	return one(unknown(fmt.Sprintf("built-in function %s is not simulated yet", name)))
@@ -1079,7 +1096,13 @@ func (it *interp) pkgApply(pkg, name string, args []value, n ast.Node) (res []va
 		if len(args) == 2 && args[0].k == kSlice {
 			idx := -1
 			for i := 0; i < args[0].sl.len; i++ {
-				if relation(*args[0].sl.at(i), args[1]) == "=" {
+				el := *args[0].sl.at(i)
+				if eq, ok := equal(el, args[1]); ok {
+					if eq {
+						idx = i
+						break
+					}
+				} else if relation(el, args[1]) == "=" {
 					idx = i
 					break
 				}
