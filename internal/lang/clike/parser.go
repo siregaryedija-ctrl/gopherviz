@@ -1130,15 +1130,28 @@ func (p *parser) modifiedStmt(start ir.Pos) ir.Stmt {
 	case kw == "export" && p.d.ASI:
 		p.next()
 		if p.accept("default") {
-			if p.is("function") || p.is("class") || p.is("async") {
-				return p.stmt()
+			if p.is("function") {
+				return p.funcDecl(start, "")
+			}
+			if p.is("async") && p.isAt(1, "function") && !p.peekTok(1).nl {
+				p.next()
+				f := p.funcDecl(start, "")
+				f.Async = true
+				return f
+			}
+			if p.is("class") {
+				return p.classDecl(start, nil)
 			}
 			x := p.expr()
 			p.semi()
 			return &ir.ExprStmt{S: p.span(start), X: x}
 		}
 		if p.is("{") || p.is("*") {
-			return p.skipStmt("import")
+			st := p.skipStmt("import")
+			if sm, ok := st.(*ir.Simple); ok {
+				sm.S.Start = start
+			}
+			return st
 		}
 		return p.stmt()
 	case kw == "default":
