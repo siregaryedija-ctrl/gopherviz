@@ -106,13 +106,12 @@ func (it *interp) setupPHP(s *phpSem) {
 	mk("UnderflowException", runtime)
 	mk("JsonException", exc)
 	errC := mk("Error", throwable)
-	mk("TypeError", errC)
+	typeErr := mk("TypeError", errC)
 	mk("ValueError", errC)
-	mk("ArgumentCountError", mk("TypeError2", errC))
+	mk("ArgumentCountError", typeErr)
 	arith := mk("ArithmeticError", errC)
 	mk("DivisionByZeroError", arith)
 	mk("UnhandledMatchError", errC)
-	it.classes["ArgumentCountError"].super = it.classes["TypeError"]
 	std := &Class{name: "stdClass", methods: map[string]*Fn{}, getters: map[string]*Fn{}, setters: map[string]*Fn{}, statics: it.newDict("statics"), kind: "class"}
 	it.classes["stdClass"] = std
 
@@ -417,6 +416,9 @@ func (it *interp) setupPHP(s *phpSem) {
 		n := 1
 		if len(args) > 1 {
 			n = int(toF(args[1]))
+		}
+		if n <= 0 {
+			it.throw(at, "ValueError", "str_split(): Argument #2 ($length) must be greater than 0")
 		}
 		var out []Value
 		for i := 0; i < len(s); i += n {

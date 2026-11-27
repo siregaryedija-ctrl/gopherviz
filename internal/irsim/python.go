@@ -411,6 +411,26 @@ func (s *pySem) binary(it *interp, op string, a, b Value, at ir.Node) Value {
 		}
 		return boolV(r)
 	case "<", ">", "<=", ">=":
+		if a.k == kSet && b.k == kSet {
+			setSub := func(x, y *Dict) bool {
+				for _, k := range x.keys {
+					if !y.has(k) {
+						return false
+					}
+				}
+				return true
+			}
+			switch op {
+			case "<=":
+				return boolV(setSub(a.d, b.d))
+			case "<":
+				return boolV(setSub(a.d, b.d) && a.d.len() < b.d.len())
+			case ">=":
+				return boolV(setSub(b.d, a.d))
+			case ">":
+				return boolV(setSub(b.d, a.d) && b.d.len() < a.d.len())
+			}
+		}
 		c, ok := it.pyCompare(a, b)
 		if !ok {
 			it.throw(at, "TypeError", fmt.Sprintf("'%s' not supported between instances of '%s' and '%s'", op, it.pyTypeName(a), it.pyTypeName(b)))
@@ -650,7 +670,7 @@ func (it *interp) pyEq(a, b Value) bool {
 	case kNull, kUndef:
 		return true
 	case kList:
-		if a.l.kind != b.l.kind && (a.l.kind == "tuple" || b.l.kind == "tuple") || len(a.l.elems) != len(b.l.elems) {
+		if a.l.kind != b.l.kind || len(a.l.elems) != len(b.l.elems) {
 			return false
 		}
 		for i := range a.l.elems {
@@ -1202,11 +1222,19 @@ func (it *interp) execPyMatch(n *ir.Switch, e *Env, focus bool) flow {
 	}
 	for i, c := range n.Cases {
 		ok := true
+		capEnv := newEnv(nil, false)
 		if c.Exprs != nil {
-			ok = it.pyPattern(c.Exprs[0], subj, e)
+			ok = it.pyPattern(c.Exprs[0], subj, e, capEnv)
 		}
 		if ok && c.Guard != nil {
-			ok = it.cond(c.Guard, e, "guard")
+			guardEnv := e
+			if len(capEnv.order) > 0 {
+				guardEnv = newEnv(e, false)
+				for _, name := range capEnv.order {
+					guardEnv.define(name, capEnv.vars[name].get())
+				}
+			}
+			ok = it.cond(c.Guard, guardEnv, "guard")
 		}
 		if focus && it.recording() {
 			r := ok
@@ -1217,6 +1245,9 @@ func (it *interp) execPyMatch(n *ir.Switch, e *Env, focus bool) flow {
 			it.add(stepCond(it.line(c), label+" → "+it.boolText(ok), &r), e)
 		}
 		if ok {
+			for _, name := range capEnv.order {
+				it.assignName(&ir.Ident{S: c.S, Name: name}, e, capEnv.vars[name].get())
+			}
 			it.branchStep(focus, n, i, e, "take "+map[bool]string{true: "case _", false: "case " + it.textList(c.Exprs)}[c.Exprs == nil])
 			f := it.execList(c.Body, e)
 			return it.blockExit(focus, n, f, e)
@@ -1226,14 +1257,14 @@ func (it *interp) execPyMatch(n *ir.Switch, e *Env, focus bool) flow {
 	return it.blockExit(focus, n, flow{}, e)
 }
 
-// pyPattern mencocokkan pola case dan mengikat variabel tangkapan.
-func (it *interp) pyPattern(p ir.Expr, v Value, e *Env) bool {
+// pyPattern mencocokkan pola case dan menampung variabel tangkapan ke cap (belum mengikat ke e).
+func (it *interp) pyPattern(p ir.Expr, v Value, e, cap *Env) bool {
 	switch x := p.(type) {
 	case *ir.Ident:
 		if x.Name == "_" {
 			return true
 		}
-		it.assignName(x, e, v) // tangkap
+		cap.define(x.Name, v) // tangkap sementara sampai seluruh pola & guard cocok
 		return true
 	case *ir.Lit, *ir.Unary, *ir.Template:
 		return it.pyEq(it.eval(x, e), v)
@@ -1241,12 +1272,23 @@ func (it *interp) pyPattern(p ir.Expr, v Value, e *Env) bool {
 		return it.pyEq(it.eval(x, e), v)
 	case *ir.Binary:
 		if x.Op == "|" {
-			return it.pyPattern(x.X, v, e) || it.pyPattern(x.Y, v, e)
+			left := newEnv(nil, false)
+			if it.pyPattern(x.X, v, e, left) {
+				for _, name := range left.order {
+					cap.define(name, left.vars[name].get())
+				}
+				return true
+			}
+			return it.pyPattern(x.Y, v, e, cap)
 		}
 		return it.pyEq(it.eval(x, e), v)
 	case *ir.Assign: // pola as nama
-		if it.pyPattern(x.R, v, e) {
-			it.bindTarget(x.L, e, v, false)
+		if it.pyPattern(x.R, v, e, cap) {
+			if id, ok := x.L.(*ir.Ident); ok {
+				cap.define(id.Name, v)
+			} else {
+				it.bindTarget(x.L, cap, v, true)
+			}
 			return true
 		}
 		return false
@@ -1267,14 +1309,14 @@ func (it *interp) pyPattern(p ir.Expr, v Value, e *Env) bool {
 		for i, el := range x.Elems {
 			if sp, ok := el.(*ir.Spread); ok {
 				rest := elems[i : len(elems)-(len(x.Elems)-1-i)]
-				it.pyPattern(sp.X, it.newList("list", append([]Value(nil), rest...)), e)
+				it.pyPattern(sp.X, it.newList("list", append([]Value(nil), rest...)), e, cap)
 				continue
 			}
 			k := i
 			if star >= 0 && i > star {
 				k = len(elems) - (len(x.Elems) - i)
 			}
-			if !it.pyPattern(el, elems[k], e) {
+			if !it.pyPattern(el, elems[k], e, cap) {
 				return false
 			}
 		}
@@ -1286,7 +1328,7 @@ func (it *interp) pyPattern(p ir.Expr, v Value, e *Env) bool {
 		for _, pr := range x.Props {
 			k := it.eval(pr.Key, e)
 			val, ok := v.d.get(k)
-			if !ok || !it.pyPattern(pr.Value, val, e) {
+			if !ok || !it.pyPattern(pr.Value, val, e, cap) {
 				return false
 			}
 		}
@@ -1303,19 +1345,19 @@ func (it *interp) pyPattern(p ir.Expr, v Value, e *Env) bool {
 			switch arg := a.(type) {
 			case *ir.KwArg:
 				fv, ok := v.o.fields.get(strV(arg.Name))
-				if !ok || !it.pyPattern(arg.Value, fv, e) {
+				if !ok || !it.pyPattern(arg.Value, fv, e, cap) {
 					return false
 				}
 			default:
 				if v.k != kObj { // int(x) / str(s)
-					return it.pyPattern(arg, v, e)
+					return it.pyPattern(arg, v, e, cap)
 				}
 				ma, _ := cls.c.statics.get(strV("__match_args__"))
 				if ma.k != kList || i >= len(ma.l.elems) {
 					return false
 				}
 				fv, _ := v.o.fields.get(ma.l.elems[i])
-				if !it.pyPattern(arg, fv, e) {
+				if !it.pyPattern(arg, fv, e, cap) {
 					return false
 				}
 			}
