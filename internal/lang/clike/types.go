@@ -284,12 +284,14 @@ func (p *parser) tryDecl(start ir.Pos, inFor bool) ir.Stmt {
 	d := &ir.VarDecl{Kind: typ}
 	for first := true; ; first = false {
 		ss := p.tok().pos
+		curPtr := ptr
 		if !first {
-			for p.is("*") || p.is("&") {
-				p.next()
+			curPtr = ""
+			for p.is("*") || p.is("&") || p.is("&&") {
+				curPtr += p.next().text
 			}
 		}
-		spec := &ir.VarSpec{Type: typ + ptr, Ref: strings.Contains(ptr, "&")}
+		spec := &ir.VarSpec{Type: typ + curPtr, Ref: strings.Contains(curPtr, "&")}
 		if p.is("[") { // auto [a, b] = ...
 			spec.Pattern = p.arrayLit("[", "]")
 		} else {

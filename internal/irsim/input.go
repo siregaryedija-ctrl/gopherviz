@@ -80,12 +80,16 @@ func (it *interp) inputValue(cur Value, typ, text string) Value {
 	case cur.k == kStr || strings.Contains(typ, "string"):
 		return strV(text)
 	case typ == "char":
+		if len(text) == 0 {
+			return typedInt(0, "char")
+		}
 		return typedInt(int64(text[0]), "char")
 	case cur.k == kFloat || isFloatType(typ):
+		f, _ := strconv.ParseFloat(strings.TrimSpace(text), 64)
 		if typ == "" {
-			return floatV(float64(n))
+			return floatV(f)
 		}
-		return it.sem.convert(it, floatV(float64(n)), typ)
+		return it.sem.convert(it, floatV(f), typ)
 	case typ != "":
 		return it.sem.convert(it, typedInt(n, "long long"), typ)
 	}
@@ -106,6 +110,9 @@ func isCin(x ir.Expr) bool {
 	switch t := x.(type) {
 	case *ir.Ident:
 		return t.Name == "cin" || t.Name == "std::cin"
+	case *ir.Member:
+		id, ok := t.X.(*ir.Ident)
+		return ok && id.Name == "std" && t.Name == "cin"
 	case *ir.Binary:
 		return t.Op == ">>" && isCin(t.X)
 	}

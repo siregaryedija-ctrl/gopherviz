@@ -758,7 +758,9 @@ func (p *parser) tryForEach(start ir.Pos) ir.Stmt {
 		_ = ts
 		ref := false
 		for p.is("&") || p.is("&&") || p.is("*") {
-			ref = true
+			if p.tok().text != "*" {
+				ref = true
+			}
 			p.next()
 		}
 		var target ir.Expr
@@ -773,8 +775,11 @@ func (p *parser) tryForEach(start ir.Pos) ir.Stmt {
 			return nil
 		}
 		p.next()
-		_ = ref
-		fe.Kind, fe.Decl, fe.Value = "colon", typ, target
+		decl := typ
+		if ref {
+			decl += "&"
+		}
+		fe.Kind, fe.Decl, fe.Value = "colon", decl, target
 		fe.X = p.expr()
 	} else {
 		return nil
@@ -921,9 +926,11 @@ func (p *parser) tryStmt() ir.Stmt {
 			} else {
 				// tipe-tipe (Java: A | B e; PHP: Exception $e; JS: e; C++: const std::exception& e)
 				var names []string
+				lastIsIdent := false
 				for !p.is(")") && !p.at(tEOF) {
 					t := p.next()
-					if t.k == tIdent {
+					lastIsIdent = t.k == tIdent
+					if lastIsIdent {
 						names = append(names, t.text)
 					}
 				}
@@ -935,6 +942,8 @@ func (p *parser) tryStmt() ir.Stmt {
 						}
 					} else if len(names) == 1 && p.d.Dollar {
 						c.Types = names // PHP 8: catch (Exception) tanpa variabel
+					} else if p.d.Lang == "cpp" && (len(names) == 1 || !lastIsIdent || p.knownType(names[len(names)-1])) {
+						c.Types = names // C++: catch (int) atau catch (const std::exception&) tanpa variabel
 					} else {
 						c.Name = names[len(names)-1]
 						c.Types = names[:len(names)-1]

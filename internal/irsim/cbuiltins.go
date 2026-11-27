@@ -497,14 +497,28 @@ func (it *interp) setupC(s *cSem) {
 				elem = ta[0]
 			}
 			var elems []Value
+			arrCap := -1
+			if typ == "array" {
+				if ta := templateArgs(t); len(ta) >= 2 {
+					if n, err := strconv.Atoi(strings.TrimSpace(ta[1])); err == nil && n >= 0 && n <= 10_000_000 {
+						arrCap = n
+					}
+				}
+			}
 			switch {
 			case len(args) == 0:
+				for i := 0; i < arrCap; i++ {
+					elems = append(elems, it.zeroOfType(elem, at))
+				}
 			case len(args) == 1 && args[0].k == kList && (args[0].l.kind == "init" || args[0].l.kind == kind || args[0].l.kind == "carray"):
 				for _, e := range args[0].l.elems {
 					if elem != "" {
 						e = it.sem.convert(it, e, elem)
 					}
 					elems = append(elems, e)
+				}
+				for arrCap > 0 && len(elems) < arrCap {
+					elems = append(elems, it.zeroOfType(elem, at))
 				}
 			case len(args) == 2 && (args[0].k == kPtr || args[0].k == kList) && (args[1].k == kPtr || args[1].k == kList):
 				l, lo, hi := it.rangeOf(args[0], args[1], at)
@@ -594,7 +608,7 @@ func (it *interp) setupC(s *cSem) {
 		}
 		return strV(strconv.FormatInt(intOf(v), 10))
 	})
-	stoi := func(name string, float bool) {
+	stoi := func(name string, float, wide bool) {
 		fn(name, func(it *interp, this Value, args []Value, at ir.Node) Value {
 			s := strings.TrimSpace(it.cppStrOperand(arg(args, 0)))
 			v, kind := phpNumeric(s)
@@ -604,14 +618,20 @@ func (it *interp) setupC(s *cSem) {
 			if float {
 				return floatV(toF(v))
 			}
+			if wide {
+				if n64, err := strconv.ParseInt(s, 10, 64); err == nil {
+					return typedInt(n64, "long long")
+				}
+				return typedInt(int64(toF(v)), "long long")
+			}
 			return ci(int64(int32(toF(v))))
 		})
 	}
-	stoi("stoi", false)
-	stoi("stol", false)
-	stoi("stoll", false)
-	stoi("stod", true)
-	stoi("stof", true)
+	stoi("stoi", false, false)
+	stoi("stol", false, true)
+	stoi("stoll", false, true)
+	stoi("stod", true, false)
+	stoi("stof", true, false)
 	fn("max", func(it *interp, this Value, args []Value, at ir.Node) Value {
 		items := args
 		if len(args) == 1 && args[0].k == kList {
@@ -761,8 +781,46 @@ func (it *interp) setupC(s *cSem) {
 	g["greater"] = Value{k: kClass, c: &Class{name: "greater", native: "greater", statics: it.newDict("statics"),
 		ctor: func(it *interp, args []Value, at nodeRef) Value { return strV("greater") }}}
 	lim := it.nativeClass("numeric_limits")
-	lim.statics.set(strV("max"), bf("max", func(it *interp, this Value, args []Value, at ir.Node) Value { return ci(math.MaxInt32) }))
-	lim.statics.set(strV("min"), bf("min", func(it *interp, this Value, args []Value, at ir.Node) Value { return ci(math.MinInt32) }))
+	limType := func(at ir.Node) string {
+		if ta := templateArgs(it.text(at)); len(ta) > 0 {
+			return strings.TrimSpace(ta[0])
+		}
+		return ""
+	}
+	lim.statics.set(strV("max"), bf("max", func(it *interp, this Value, args []Value, at ir.Node) Value {
+		switch limType(at) {
+		case "long long", "int64_t", "long":
+			return typedInt(math.MaxInt64, "long long")
+		case "unsigned long long", "uint64_t":
+			return typedInt(math.MaxInt64, "unsigned long long")
+		case "unsigned int", "unsigned", "uint32_t":
+			return typedInt(math.MaxUint32, "unsigned int")
+		case "short", "int16_t":
+			return typedInt(math.MaxInt16, "short")
+		case "double":
+			return floatV(math.MaxFloat64)
+		case "float":
+			return floatV(math.MaxFloat32)
+		}
+		return ci(math.MaxInt32)
+	}))
+	lim.statics.set(strV("min"), bf("min", func(it *interp, this Value, args []Value, at ir.Node) Value {
+		switch limType(at) {
+		case "long long", "int64_t", "long":
+			return typedInt(math.MinInt64, "long long")
+		case "unsigned long long", "uint64_t":
+			return typedInt(0, "unsigned long long")
+		case "unsigned int", "unsigned", "uint32_t":
+			return typedInt(0, "unsigned int")
+		case "short", "int16_t":
+			return typedInt(math.MinInt16, "short")
+		case "double":
+			return floatV(math.SmallestNonzeroFloat64)
+		case "float":
+			return floatV(math.SmallestNonzeroFloat32)
+		}
+		return ci(math.MinInt32)
+	}))
 	g["numeric_limits"] = Value{k: kClass, c: lim}
 }
 

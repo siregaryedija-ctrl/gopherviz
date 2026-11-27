@@ -84,6 +84,10 @@ func (p *Ptr) store(v Value) {
 		p.list.elems[p.idx] = v
 	case p.obj != nil:
 		p.obj.fields.set(strV(p.field), v)
+	case p.dict != nil && p.iter:
+		if p.idx >= 0 && p.idx < len(p.dict.vals) {
+			p.dict.vals[p.idx] = v
+		}
 	case p.dict != nil:
 		p.dict.set(p.key, v)
 	}

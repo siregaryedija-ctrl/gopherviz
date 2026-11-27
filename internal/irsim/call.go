@@ -871,6 +871,18 @@ func (it *interp) missingProp(obj Value, name string, at ir.Node) Value {
 }
 
 func (it *interp) setMember(n *ir.Member, e *Env, v Value) {
+	if n.Op == "->" {
+		if raw := it.eval(n.X, e); raw.k == kPtr && raw.p.dict != nil && raw.p.iter && n.Name == "second" {
+			raw.p.store(v)
+			return
+		}
+	}
+	if u, ok := n.X.(*ir.Unary); ok && u.Op == "*" && n.Name == "second" {
+		if raw := it.eval(u.X, e); raw.k == kPtr && raw.p.dict != nil && raw.p.iter {
+			raw.p.store(v)
+			return
+		}
+	}
 	obj := it.eval(n.X, e)
 	if n.Op == "->" && obj.k == kPtr {
 		obj = obj.p.load()

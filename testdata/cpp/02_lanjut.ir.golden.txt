@@ -88,7 +88,7 @@
     101: expr ((((cout << c) << " ") << (a < b)) << endl)
     102: var(vector<Point>) pts = init[init[3, 1], init[1, 5], init[1, 2]]
     103: expr sort(pts.begin(), pts.end())
-    104: foreach(colon const auto) p in pts
+    104: foreach(colon const auto&) p in pts
       104: expr ((cout << p) << " ")
     105: expr (cout << endl)
     107: expr ((((((cout << maxOf(3, 7)) << " ") << maxOf(2.5, 1.5)) << " ") << maxOf("apel", "jeruk")) << endl)
@@ -109,9 +109,9 @@
     123: expr ((((((cout << nums.size()) << " ") << nums.front()) << " ") << nums.back()) << endl)
     125: var(map<string, int>) freq
     126: var(string) words[1 dim] = init["apel", "jeruk", "apel", "mangga", "apel", "jeruk"]
-    127: foreach(colon const string) w in words
+    127: foreach(colon const string&) w in words
       127: expr (freq[w]++)
-    128: foreach(colon const auto) array[word, n] in freq
+    128: foreach(colon const auto&) array[word, n] in freq
       128: expr ((((cout << word) << ":") << n) << " ")
     129: expr ((cout << freq.count("pisang")) << endl)
     130: var(set<int>) uniq = init[3, 1, 3, 2, 1]
