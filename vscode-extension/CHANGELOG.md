@@ -1,5 +1,46 @@
 # Changelog
 
+## 1.2.0
+
+    Multi-file reliability upgrades and language-logic fixes across all 8
+    languages.
+
+    - **Multi-file & cross-file accuracy:** fixed byte-offset leaks in
+    cross-file focus checks, per-file language detection
+      (so `.h` opened with `main.cpp` and `.js` ↔ `.ts` imports work
+      cleanly), per-module class isolation in Python/JS/TS,
+      accurate file attribution on uncaught cross-file errors, and
+      `await` source restoration across modules.
+    - **Better module resolution:** Python `import pkg.mod`, `from pkg
+    import submod`, relative imports (`.`/`..`) and
+      circular imports; deterministic topological Java `extends` across
+      sibling files; C/C++ `include/` ↔ `src/` pairing
+      and `.cpp` priority; JS/TS anonymous `export default`, barrel
+      re-exports (`export ... from`), and TS `.js` → `.ts`
+      fallback; 1-level parent folder importer discovery.
+    - **Live multi-tab sync in VS Code:** dirty open tabs sync on
+    startup/restart, editing a helper file in a split editor
+      refreshes the active trace automatically, and stage explanations
+      match the active stage.
+    - **Language simulator fixes:**
+      - **C / C++:** `for (auto& x : v)` by-reference, per-variable
+      pointer/ref multi-declarations, unnamed `catch (int)`
+        and `catch (const std::exception&)`, float
+        `cin`/`std::cin`/`scanf` input, map iterator `it->second = v`,
+        `std::array<T, N>` sizing, 64-bit `std::stoll`, and type-aware
+        `std::numeric_limits<T>`.
+      - **JavaScript / TypeScript & Java:** per-iteration `for (let ...)`
+      bindings, `Promise.prototype.finally` preserving
+        rejections, `$`-prefixed identifiers, Java
+        `Scanner.nextDouble()`/`nextFloat()`/`nextBoolean()`, and
+        `"hi" instanceof String` / `Object`.
+      - **Go, Python & PHP:** accurate `slices.Contains`/`Index` for
+      `bool`/structs, Go 1.22 per-iteration `for` variables,
+        eager `defer` builtin/`sync` args + closure `recover()`,
+        rollback-safe Python `match`/`case`, true set subset/superset
+        comparisons, strict list vs `range` equality, and PHP
+        `str_split($s, 0)` `ValueError` guard.
+
 ## 1.1.0
 
 A complete UI refresh and visual polish pass across every stage.
