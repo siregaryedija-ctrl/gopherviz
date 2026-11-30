@@ -553,6 +553,14 @@
 
       if (this.sort) this.drawSortMarks(w, s, L, cs, d, now);
 
+      const at = slot => L.find(g => g.slot === slot);
+      if (s.swap && t > 0.04 && t < 0.94) {
+        const x0 = this.slotX(s.swap.a), x1 = this.slotX(s.swap.b);
+        const arcY = GY - cs - Math.ceil(d / 2) - 12, prog = P.clamp(t / 0.85, 0, 1);
+        P.arcLine(w, x0, arcY, x1, arcY, 22, '#d9467c', prog);
+        P.arcLine(w, x1, arcY + 4, x0, arcY + 4, 12, '#f3a65b', prog);
+      }
+
       // Gopher berdiri di atas kubus yang sedang dikerjakan; melompat dari kubus sebelumnya
       const hopT = P.clamp(t / 0.3, 0, 1), moving = Math.abs(s.gx - s.gxFrom) > 1 && hopT < 1;
       const gx = moving ? P.lerp(s.gxFrom, s.gx, P.ease(hopT)) : s.gx;
@@ -566,13 +574,12 @@
       if (s.set >= 0 && t > 0.3) face = 'happy';
       if (st.reason === 'panic') face = 'shock';
       if (done) { face = 'happy'; gy -= Math.round(Math.abs(Math.sin(now / 150)) * 4); }
-      const head = P.drawGopher(w, gx, gy, face, moving ? Math.floor(now / 120) % 2 : 0);
+      const head = P.drawGopher(w, gx, gy, face, moving ? Math.floor(now / 120) % 2 : 0, 1, GY - cs - Math.ceil(d / 2));
       if (this.search && s.range) { // kurung siku rentang pencarian lo..hi di bawah barisan
         const x0 = Math.round(this.slotX(s.range.lo) - this.slot / 2 + 1), x1 = Math.round(this.slotX(s.range.hi) + this.slot / 2 - 2);
         if (x1 > x0) { P.rect(w, x0, GY + 2, x1 - x0 + 1, 1, '#c2457a'); P.rect(w, x0, GY, 1, 3, '#c2457a'); P.rect(w, x1, GY, 1, 3, '#c2457a'); }
       }
 
-      const at = slot => L.find(g => g.slot === slot);
       if (s.cmp && !s.prevOrder) { // balon hasil perbandingan di atas kepala Gopher
         const ch = t < 0.45 ? '?' : s.cmp.result;
         const col = t < 0.45 ? P.INK : s.cmp.result === '>' ? '#d9467c' : '#2f8a5c';

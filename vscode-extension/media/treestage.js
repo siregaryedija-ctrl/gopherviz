@@ -220,9 +220,11 @@
       const from = v.from ? this.spot(v.from) : here;
       const u = from && here && (Math.abs(from.x - here.x) + Math.abs(from.y - here.y) > 1) ? P.clamp(t / 0.35, 0, 1) : 1;
       if (here) {
+        const fy = from.y - (from.empty ? 5 : R) - 1, hy = here.y - (here.empty ? 5 : R) - 1;
+        if (u > 0.02 && u < 0.98) P.arcLine(w, from.x, fy, here.x, hy, 9, '#d9467c', P.ease(u));
         const gx = P.lerp(from.x, here.x, P.ease(u));
         // kaki di puncak lingkaran simpul (labelnya tetap terlihat)
-        const gy = P.lerp(from.y, here.y, P.ease(u)) - (here.empty ? 5 : R) - 1 - Math.round(Math.sin(Math.PI * u) * 6);
+        const gy = P.lerp(fy, hy, P.ease(u)) - Math.round(Math.sin(Math.PI * u) * 6);
         const face = here.empty ? 'shock' : s.phase === 'return' ? 'happy' : s.reason === 'panic' ? 'shock' : (now % 3400 < 130 ? 'blink' : 'idle');
         P.drawGopher(w, gx, gy, face, u < 1 ? Math.floor(now / 120) % 2 : 0);
       }
