@@ -546,6 +546,16 @@
         const ring = cmpSlot(g) || g.slot === foundSlot ? '#d9467c' : g.slot === s.pivotK ? '#e0a22a' : g.slot === s.minK ? '#2f8a5c' : null;
         P.cube(w, x, y, cs, cs, flash ? '#f3c75a' : P.VCOL[lv], d, ring);
         P.textCenter(w, String(g.v).slice(0, Math.max(1, Math.floor(cs / 4))), x + cs / 2, y + Math.floor((cs - 5) / 2), P.INK);
+        const ptrs = (s.ptr || []).filter(p => p.k === g.slot).map(p => p.name);
+        if (g.slot === s.pivotK) ptrs.push('PIVOT');
+        if (g.slot === s.minK) ptrs.push('MIN');
+        if (g.slot === foundSlot) ptrs.push('FOUND');
+        P.hit(w, x, y - d, cs + d, cs + d, {
+          title: `[${g.slot}] = ${g.v}`,
+          sub: ptrs.length ? ptrs.join(' · ') : (st.line ? `line ${st.line}` : ''),
+          line: st.line || 0,
+          file: st.file || '',
+        });
         w.globalAlpha = 1;
         g.top = y - d;
         if (g.slot === foundSlot) this.star(w, g.x, g.top - 9 - (Math.floor(now / 250) % 2));
@@ -700,6 +710,14 @@
         P.cube(w, it.x, it.y, sz, sz, P.VCOL[lv], dd, ring);
         const fit = Math.floor((sz - 1) / 4);
         if (sz >= 8 && fit >= 1) P.textCenter(w, String(it.v).slice(0, fit), Math.round(it.x) + sz / 2, Math.round(it.y) + Math.floor((sz - 5) / 2), P.INK);
+        if (it.alpha > 0.2) {
+          P.hit(w, it.x, it.y - dd, sz + dd, sz + dd, {
+            title: `[${it.k}] = ${it.v}`,
+            sub: it.k === found ? 'Found!' : it.alive ? 'Candidate' : 'Eliminated',
+            line: st.line || 0,
+            file: st.file || '',
+          });
+        }
         w.globalAlpha = 1;
       }
 

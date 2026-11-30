@@ -70,10 +70,11 @@
   const CAM_FIT = 'M2 6V2h4v1.5H3.5V6H2zm8-4h4v4h-1.5V3.5H10V2zM2 10v4h4v-1.5H3.5V10H2zm10.5 0v2.5H10V14h4v-4h-1.5z';
 
   let state = null;
-  let config = { speed: 1, sound: true, music: true, details: false, size: 100, theme: 'auto', pixelBg: true, camera: 'follow', musicFiles: {} };
+  let config = { speed: 1, sound: true, music: true, details: false, size: 100, theme: 'auto', pixelBg: true, camera: 'follow', syncCursor: false, musicFiles: {} };
   let blocks = [], loops = [];
   let currentBlock = null, currentLoop = null, blockKey = '';
   let traceNote = ''; // peringatan dari trace mode struktur
+  let editorCursor = { line: 0, file: '' };
 
   const snd = G.createSound(ok => { $('sndHint').hidden = ok || (!config.sound && !config.music); });
   const level = new G.Level($('stage'), { onPart: highlightPart, onPhase: highlightPhase, sound: name => snd.play(name) });
@@ -99,6 +100,12 @@
     else if (m.type === 'trace') applyTrace(m);
     else if (m.type === 'race') applyRace(m);
     else if (m.type === 'musicFile') applyMusicFile(m);
+    else if (m.type === 'cursor') {
+      editorCursor = { line: m.line || 0, file: m.file || '' };
+      if (config.syncCursor && !m.fromReveal && tp.active && !raceView.active && !recording && editorCursor.line > 0) {
+        jumpToLine(editorCursor.line, editorCursor.file, { cycle: false });
+      }
+    }
   });
 
   function setSvgPath(id, d) {
@@ -111,7 +118,7 @@
     if (config.details !== !!m.details || config.camera !== cam) fitKey = '';
     config = {
       speed: m.speed, sound: m.sound, music: m.music, details: !!m.details, size: m.size || 100,
-      theme: m.theme || 'auto', pixelBg: m.pixelBg !== false, camera: cam, musicFiles: m.musicFiles || {}, // nama tema lama sudah dipetakan ekstensi
+      theme: m.theme || 'auto', pixelBg: m.pixelBg !== false, camera: cam, syncCursor: !!m.syncCursor, musicFiles: m.musicFiles || {}, // nama tema lama sudah dipetakan ekstensi
     };
     applyTheme();
     stageScale = P_clamp(config.size / 100, 0.25, 1);
@@ -119,6 +126,7 @@
     document.body.classList.toggle('pic', !config.details);
     if (config.details) clearVarToast();
     $('tDetails').setAttribute('aria-pressed', String(config.details));
+    $('tSync').setAttribute('aria-pressed', String(config.syncCursor));
     $('tCam').setAttribute('aria-pressed', String(config.camera === 'follow'));
     $('tCamLabel').textContent = config.camera === 'follow' ? 'Follow' : 'Fit';
     setSvgPath('camIco', config.camera === 'follow' ? CAM_FOLLOW : CAM_FIT);
@@ -181,6 +189,13 @@
   $('tCam').addEventListener('click', () => {
     applyConfig({ ...config, camera: config.camera === 'follow' ? 'fit' : 'follow' });
     vscode.postMessage({ type: 'setConfig', key: 'camera', value: config.camera });
+  });
+  $('tJumpCursor').addEventListener('click', () => {
+    if (tp.active && !raceView.active && editorCursor.line > 0) jumpToLine(editorCursor.line, editorCursor.file, { cycle: true });
+  });
+  $('tSync').addEventListener('click', () => {
+    applyConfig({ ...config, syncCursor: !config.syncCursor });
+    vscode.postMessage({ type: 'setConfig', key: 'syncCursor', value: config.syncCursor });
   });
   // VS Code berganti tema terang/gelap: tema "auto" ikut berganti
   new MutationObserver(() => { if (config.theme === 'auto' && G.theme.name !== themeName()) applyTheme(); })
@@ -447,6 +462,8 @@
     $('tQuiz').hidden = !show;
     $('tRace').hidden = !show;
     $('tRec').hidden = !show;
+    $('tJumpCursor').hidden = !show;
+    $('tSync').hidden = !show;
     $('tCam').hidden = raceView.active;
   }
 
@@ -503,6 +520,7 @@
     $('stepNote').hidden = false;
     $('varsSection').hidden = false;
     $('tScrub').max = String(tp.view.length - 1);
+    renderScrubMarks();
     syncActionButtons();
     goto(0, false);
     syncPlay();
@@ -571,11 +589,13 @@
     traceNote = '';
     for (const id of ['tracebar', 'stepNote', 'varsSection', 'memSection', 'outSection', 'errCard', 'quizCard', 'raceCard']) $(id).hidden = true;
     $('tScrub').style.setProperty('--pct', '0%');
+    if ($('scrubMarks')) $('scrubMarks').innerHTML = '';
     syncActionButtons();
     quiz.open = null;
     raceView.stop(); // kode berubah: hasil lomba lama tidak berlaku
     if (G.pixel && G.pixel.clearFx) G.pixel.clearFx();
     clearVarToast();
+    hideStageTip();
     syncMinimap();
     tp.outLen = 0;
     vscode.postMessage({ type: 'step', line: 0 }); // hapus sorotan baris di editor
@@ -676,7 +696,7 @@
       const vars = s.vars || {};
       $('vars').innerHTML = Object.keys(vars).sort().map(k => {
         const changed = tp.i > 0 && prev[k] !== vars[k];
-        return `<span class="var${changed ? ' changed' : ''}"><b>${esc(k)}</b> = ${esc(vars[k])}</span>`;
+        return `<span class="var clickable${changed ? ' changed' : ''}" data-var="${esc(k)}" title="Click to jump to next change of ${esc(k)}"><b>${esc(k)}</b> = ${esc(vars[k])}</span>`;
       }).join('') || '<span class="muted">No variables yet.</span>';
       updateVarToast(prev, vars, silent);
     }
@@ -746,25 +766,113 @@
     }
   }
 
-  $('tPlay').addEventListener('click', () => { tp.playing = !tp.playing; tp.once = false; syncPlay(); });
-  $('tPrev').addEventListener('click', () => {
-    tp.playing = false; tp.once = false; syncPlay();
-    goto(tp.i - 1, true);
+  function jumpPaused(i) {
+    tp.playing = false;
+    tp.once = false;
+    syncPlay();
+    if (G.pixel && G.pixel.clearFx) G.pixel.clearFx();
+    goto(i, true);
     tp.el = tp.p.duration(tp.i);
     quizSeek();
-  });
+  }
+
+  function renderScrubMarks() {
+    const box = $('scrubMarks');
+    if (!box) return;
+    const view = tp.view || [], n = view.length;
+    if (n <= 1) { box.innerHTML = ''; return; }
+    const PRIO = { err: 3, out: 2, key: 1 };
+    const slots = new Map();
+    const maxSlots = Math.min(n, 45);
+    for (let i = 0; i < n; i++) {
+      const v = view[i], grp = v.group || [v.step], s = v.step || {};
+      let kind = '', label = '';
+      if (s.reason === 'panic' || grp.some(x => x.err)) {
+        kind = 'err';
+        label = `Step ${i + 1}: Error / panic`;
+      } else if (grp.some(x => x.output && x.output.trim())) {
+        const out = grp.map(x => x.output || '').join('').trim();
+        kind = 'out';
+        label = `Step ${i + 1}: Output "${G.pixel.fit(out, 24)}"`;
+      } else if (s.phase === 'call' || s.phase === 'return' || s.phase === 'branch' || s.phase === 'break' ||
+          (s.ops || []).some(o => o.op === 'swap')) {
+        kind = 'key';
+        const act = s.phase === 'call' ? `call ${s.func || ''}` : s.phase === 'return' ? `return ${s.return != null ? s.return : ''}`.trim() : s.phase === 'branch' ? 'branch' : s.phase === 'break' ? 'break' : 'swap';
+        label = `Step ${i + 1}: ${act}`;
+      }
+      if (!kind) continue;
+      const slot = maxSlots === n ? i : Math.round((i / (n - 1)) * (maxSlots - 1));
+      const prev = slots.get(slot);
+      if (!prev || PRIO[kind] > PRIO[prev.kind]) slots.set(slot, { i, kind, label });
+    }
+    const max = n - 1;
+    box.innerHTML = [...slots.values()].map(m =>
+      `<span class="sm-dot sm-${m.kind}" data-step="${m.i}" style="left:${((m.i / max) * 100).toFixed(2)}%" title="${esc(m.label)}"></span>`,
+    ).join('');
+  }
+
+  function jumpVarChange(name) {
+    if (!tp.active || !name || !tp.view.length) return false;
+    const n = tp.view.length;
+    const changedAt = idx => {
+      const cur = (tp.view[idx].step.vars || {})[name];
+      if (idx === 0) return cur != null;
+      const prev = (tp.view[idx - 1].step.vars || {})[name];
+      return cur !== prev && (cur != null || prev != null);
+    };
+    for (let off = 1; off <= n; off++) {
+      const idx = (tp.i + off) % n;
+      if (changedAt(idx)) {
+        jumpPaused(idx);
+        const val = (tp.view[idx].step.vars || {})[name];
+        if (G.pixel && G.pixel.pop && val != null) G.pixel.pop(`${name}=${G.pixel.fit(val, 10)}`, { col: '#1f7a8c' });
+        return true;
+      }
+    }
+    return false;
+  }
+
+  const baseName = f => String(f || '').split(/[\\/]/).pop().toLowerCase();
+  function matchFile(sf, cf) {
+    const norm = s => String(s || '').replace(/\\/g, '/').toLowerCase();
+    if (!cf) return !sf || baseName(sf) === baseName(state && state.file);
+    const nsf = norm(sf || (state && state.file)), ncf = norm(cf);
+    return nsf === ncf || baseName(nsf) === baseName(ncf);
+  }
+
+  function jumpToLine(line, file, opts) {
+    if (!tp.active || !line || !tp.view.length) return false;
+    const o = opts || {};
+    const matchesAt = v => (v.group || [v.step]).some(st => st.line === line && matchFile(st.file, file));
+    if (!o.cycle && matchesAt(tp.view[tp.i])) return false;
+    const matches = [];
+    for (let i = 0; i < tp.view.length; i++) if (matchesAt(tp.view[i])) matches.push(i);
+    if (!matches.length) return false;
+    const next = matches.find(i => i > tp.i);
+    const target = o.cycle ? (next != null ? next : matches[0]) : (next != null ? next : matches[matches.length - 1]);
+    jumpPaused(target);
+    return true;
+  }
+
+  $('tPlay').addEventListener('click', () => { tp.playing = !tp.playing; tp.once = false; syncPlay(); });
+  $('tPrev').addEventListener('click', () => { jumpPaused(tp.i - 1); });
   $('tNext').addEventListener('click', () => {
     if (quiz.open) return;
     tp.playing = false; syncPlay();
     if (tp.i < tp.view.length - 1 && !quizAsk(tp.i + 1)) { goto(tp.i + 1, false); tp.once = true; }
   });
   $('tRestart').addEventListener('click', () => { goto(0, false); tp.playing = true; syncPlay(); if (quiz.on) quizStart(); });
-  $('tScrub').addEventListener('input', () => {
-    tp.playing = false; tp.once = false; syncPlay();
-    if (G.pixel && G.pixel.clearFx) G.pixel.clearFx();
-    goto(+$('tScrub').value, true);
-    tp.el = tp.p.duration(tp.i);
-    quizSeek();
+  $('tScrub').addEventListener('input', () => { jumpPaused(+$('tScrub').value); });
+  if ($('scrubMarks')) {
+    $('scrubMarks').addEventListener('click', e => {
+      const dot = e.target.closest('[data-step]');
+      if (!dot || !tp.active) return;
+      jumpPaused(+dot.dataset.step);
+    });
+  }
+  $('vars').addEventListener('click', e => {
+    const chip = e.target.closest('[data-var]');
+    if (chip && chip.dataset.var) jumpVarChange(chip.dataset.var);
   });
 
   // ---------- interaksi ----------
@@ -862,6 +970,87 @@
     vp.addEventListener('wheel', pauseFollow, { passive: true });
     vp.addEventListener('pointerdown', pauseFollow, { passive: true });
     vp.addEventListener('scroll', syncMinimap, { passive: true });
+  }
+  function hitAt(clientX, clientY) {
+    const cv = $('stage'), hits = cv && cv.__hits;
+    if (!cv || !hits || !hits.length || raceView.active) return null;
+    const r = cv.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    const ww = cv.__worldW || (cv.width / (cv.__k || 1));
+    const wh = cv.__worldH || (cv.height / (cv.__k || 1));
+    const wx = ((clientX - r.left) / r.width) * ww;
+    const wy = ((clientY - r.top) / r.height) * wh;
+    for (let i = hits.length - 1; i >= 0; i--) {
+      const h = hits[i];
+      if (wx >= h.x && wx <= h.x + h.w && wy >= h.y && wy <= h.y + h.h) return h.info;
+    }
+    return null;
+  }
+  function hideStageTip() {
+    const el = $('stageTip');
+    if (el) el.hidden = true;
+    const cv = $('stage');
+    if (cv) cv.classList.remove('hit');
+  }
+  function showStageTip(info, clientX, clientY) {
+    const el = $('stageTip'), frame = $('stageFrame');
+    if (!el || !frame) return;
+    if (!info || (!info.title && !info.sub)) { el.hidden = true; return; }
+    el.innerHTML = (info.title ? `<div class="st-title">${esc(info.title)}</div>` : '') +
+      (info.sub ? `<div class="st-sub">${esc(info.sub)}</div>` : '') +
+      (info.extra ? `<div class="st-extra">${esc(info.extra)}</div>` : '') +
+      (info.line > 0 ? '<div class="st-hint">Click to open line in editor</div>' : '');
+    el.hidden = false;
+    const fr = frame.getBoundingClientRect();
+    const x = Math.max(6, Math.min(fr.width - el.offsetWidth - 6, clientX - fr.left + 12));
+    const above = clientY - fr.top - el.offsetHeight - 12;
+    const y = above >= 4 ? above : Math.max(4, Math.min(fr.height - el.offsetHeight - 6, clientY - fr.top + 14));
+    el.style.left = Math.round(x) + 'px';
+    el.style.top = Math.round(y) + 'px';
+  }
+  if ($('stage')) {
+    const cv = $('stage'), vp = $('stageViewport');
+    let cvDrag = null;
+    cv.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || raceView.active) return;
+      const canPan = !!(vp && vp.scrollWidth > vp.clientWidth + 4);
+      cvDrag = { id: e.pointerId, x: e.clientX, scroll: vp ? vp.scrollLeft : 0, moved: false, canPan };
+    });
+    cv.addEventListener('pointermove', e => {
+      if (cvDrag && e.pointerId === cvDrag.id) {
+        const dx = e.clientX - cvDrag.x;
+        if (!cvDrag.moved && cvDrag.canPan && Math.abs(dx) > 4) {
+          cvDrag.moved = true;
+          try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+          hideStageTip();
+          cv.classList.add('grabbing');
+        }
+        if (cvDrag.moved && vp) {
+          userScrollUntil = performance.now() + 2000;
+          vp.scrollLeft = P_clamp(cvDrag.scroll - dx, 0, vp.scrollWidth - vp.clientWidth);
+          syncMinimap();
+          return;
+        }
+      }
+      const canPan = !raceView.active && vp && vp.scrollWidth > vp.clientWidth + 4;
+      cv.classList.toggle('pannable', !!canPan);
+      const info = hitAt(e.clientX, e.clientY);
+      cv.classList.toggle('hit', !!(info && info.line > 0));
+      showStageTip(info, e.clientX, e.clientY);
+    });
+    const endCv = e => {
+      if (!cvDrag || e.pointerId !== cvDrag.id) return;
+      const moved = cvDrag.moved;
+      cvDrag = null;
+      cv.classList.remove('grabbing');
+      if (!moved && e.type === 'pointerup') {
+        const info = hitAt(e.clientX, e.clientY);
+        if (info && info.line > 0) vscode.postMessage({ type: 'reveal', line: info.line, file: info.file || '' });
+      }
+    };
+    cv.addEventListener('pointerup', endCv);
+    cv.addEventListener('pointercancel', e => { hideStageTip(); endCv(e); });
+    cv.addEventListener('pointerleave', () => { hideStageTip(); });
   }
   if ($('camMini')) {
     const mini = $('camMini'), vp = $('stageViewport');
@@ -1065,6 +1254,7 @@
     else if (e.key === 'ArrowLeft') { $('tPrev').click(); e.preventDefault(); }
     else if (e.key === 'ArrowRight') { $('tNext').click(); e.preventDefault(); }
     else if (e.key === 'r' || e.key === 'R') { $('tRestart').click(); e.preventDefault(); }
+    else if (e.key === 'g' || e.key === 'G') { $('tJumpCursor').click(); e.preventDefault(); }
   });
   $('recDialog').addEventListener('click', e => { if (e.target === $('recDialog') && !recording) $('recDialog').hidden = true; });
   $('raceDialog').addEventListener('click', e => { if (e.target === $('raceDialog')) $('raceDialog').hidden = true; });
@@ -1118,6 +1308,7 @@
     if (quiz.on) setQuiz(false);
     raceView.start(res, blocks, loops);
     clearVarToast();
+    hideStageTip();
     syncMinimap();
     raceShown = false;
     for (const id of ['tracebar', 'errCard', 'quizCard', 'stepNote']) $(id).hidden = true;
@@ -1241,6 +1432,7 @@
       const { durs, total, speed } = recPlan();
       const nFrames = Math.ceil(total / speed / frameMs);
       const stageCv = $('stage');
+      hideStageTip();
       if (G.pixel && G.pixel.clearFx) G.pixel.clearFx();
       tp.p.render(0, 0);
       emitStepPop(tp.view[0]);
@@ -1360,7 +1552,10 @@
     requestAnimationFrame(frame);
   }
 
-  G.app = { level, data, branch, func, tp, tickTrace, goto, quiz, setQuiz, quizAnswer, quizNext, raceView, applyRace }; // untuk dev/harness.html
+  G.app = {
+    level, data, branch, func, tp, tickTrace, goto, quiz, setQuiz, quizAnswer, quizNext, raceView, applyRace,
+    jumpVarChange, jumpToLine, setEditorCursor: c => { editorCursor = { line: (c && c.line) || 0, file: (c && c.file) || '' }; },
+  }; // untuk dev/harness.html
   snd.unlock(); // di VS Code suara kadang boleh langsung; kalau tidak, menunggu klik
   applyConfig(config);
   overlay('Getting ready…');

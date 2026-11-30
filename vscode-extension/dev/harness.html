@@ -41,6 +41,7 @@
           <canvas id="stage" width="768" height="384"></canvas>
         </div>
         <div id="varToast" class="var-toast" aria-live="polite" hidden></div>
+        <div id="stageTip" class="stage-tip" hidden></div>
         <div id="camMini" class="cam-mini" title="Click or drag to pan camera" hidden><div id="camView" class="cam-view"></div><div id="camDot" class="cam-dot"></div></div>
         <div id="grip" class="grip" title="Drag to resize the picture (double-click: full size)" hidden></div>
         <div id="overlay" class="overlay" hidden><div class="overlay-card"><p id="overlayText"></p><button id="btnRestart" class="btn primary" hidden>Restart server</button></div></div>
@@ -55,7 +56,7 @@
         <button id="tNext" class="icon-btn" title="Next step (→)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11 3h2v10h-2zM3 3v10l7-5z"/></svg></button>
         <button id="tRestart" class="icon-btn" title="Restart from the beginning (R)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2a6 6 0 1 1-5.6 8.1l1.9-.7A4 4 0 1 0 8 4v2.5L4.5 3.2 8 0z"/></svg></button>
       </div>
-      <div class="scrub-wrap"><input type="range" id="tScrub" min="0" max="0" value="0" aria-label="Step position"></div>
+      <div class="scrub-wrap"><div id="scrubMarks" class="scrub-marks" aria-hidden="true"></div><input type="range" id="tScrub" min="0" max="0" value="0" aria-label="Step position"></div>
       <span id="tLabel" class="tlabel"></span>
     </div>
     <div id="actionbar" class="actionbar">
@@ -65,6 +66,8 @@
         <button id="tRec" class="pill-btn rec-btn" title="Record the animation" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z"/></svg><span>Rec</span></button>
       </div>
       <div class="pill-group view-group" role="group" aria-label="View options">
+        <button id="tJumpCursor" class="pill-btn" title="Jump animation to editor cursor line (G)" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7.25 1v2.1a4.9 4.9 0 0 0-4.15 4.15H1v1.5h2.1a4.9 4.9 0 0 0 4.15 4.15V15h1.5v-2.1a4.9 4.9 0 0 0 4.15-4.15H15v-1.5h-2.1A4.9 4.9 0 0 0 8.75 3.1V1h-1.5zM8 4.5A3.5 3.5 0 1 1 8 11.5 3.5 3.5 0 0 1 8 4.5zm0 2a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg><span>Cursor</span></button>
+        <button id="tSync" class="pill-btn" aria-pressed="false" title="Auto-sync animation with editor cursor" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.4 9.6a3 3 0 0 1 0-4.2l2-2a3 3 0 0 1 4.2 4.2l-.9.9-1.1-1.1.9-.9a1.5 1.5 0 0 0-2.1-2.1l-2 2a1.5 1.5 0 0 0 0 2.1l.4.4-1.1 1.1-.3-.4zm3.2-3.2a3 3 0 0 1 0 4.2l-2 2a3 3 0 1 1-4.2-4.2l.9-.9 1.1 1.1-.9.9a1.5 1.5 0 1 0 2.1 2.1l2-2a1.5 1.5 0 0 0 0-2.1l-.4-.4 1.1-1.1.3.4z"/></svg><span>Sync</span></button>
         <button id="tCam" class="pill-btn" aria-pressed="true" title="Camera mode: Follow or Fit"><svg id="camIco" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5V2h3v1.5H3.5V5H2zm9-3h3v3h-1.5V3.5H11V2zM2 11v3h3v-1.5H3.5V11H2zm10.5 0v1.5H11V14h3v-3h-1.5zM8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg><span id="tCamLabel">Follow</span></button>
         <button id="tDetails" class="pill-btn" aria-pressed="false" title="Show or hide details"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12v1.5H2zm0 4h8v1.5H2zm0 4h12v1.5H2zm10-4h2v1.5h-2z"/></svg><span>Details</span></button>
       </div>
@@ -200,7 +203,7 @@
   const post = m => window.postMessage(m, '*');
   // ?details = tampilan lama dengan teks penjelasan (setting gopherviz.details); bawaan hanya gambar.
   post({ type: 'config', speed: 1, sound: false, music: false, details: q.get('details') !== null,
-    theme: q.get('theme') || 'day', pixelBg: q.get('smooth') === null, camera: q.get('cam') || 'follow', musicFiles: {} });
+    theme: q.get('theme') || 'day', pixelBg: q.get('smooth') === null, camera: q.get('cam') || 'follow', syncCursor: q.get('sync') !== null, musicFiles: {} });
 
   if (q.get('sample')) {
     const s = window.SAMPLES[q.get('sample')];

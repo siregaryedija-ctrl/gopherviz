@@ -256,6 +256,11 @@
         P.rect(w, X_SIGN + 2, by + 9, 1, gy - by - 9, P.INK);
         P.box(w, X_SIGN, by, bw, 9, fill, P.INK);
         P.text(w, label, X_SIGN + 3, by + 2, col);
+        P.hit(w, X_SIGN, by, Math.max(bw, X_DOOR + 6 - X_SIGN), gy - by, {
+          title: ln.code || ln.sign,
+          sub: tested === true ? 'Condition: true ✓' : tested === false ? 'Condition: false ✗' : 'Not checked',
+          line: ln.line || 0,
+        });
 
         // pintu jalur: bingkai berpanel, terbuka bila cabang ini dipilih
         const opening = v.chosen === k ? P.clamp(v.act === 'enter' && v.lane === k ? a * 2 : 1, 0, 1) : 0;
@@ -277,6 +282,7 @@
         ln.body.forEach((n, j) => {
           const t = ln.tiles[j], hit = v.act === 'hit' && v.lane === k && v.tile === j;
           P.labelTile(w, t, gy, n.kind, hit && a > 0.45 ? (a - 0.45) / 0.4 : 0);
+          P.hit(w, t.x, gy - 14, t.w, 14, { title: n.text || t.label, sub: n.line ? `line ${n.line}` : '', line: n.line || 0 });
         });
         w.globalAlpha = 1;
       });

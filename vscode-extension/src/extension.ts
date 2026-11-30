@@ -60,6 +60,8 @@ class Controller implements vscode.Disposable {
   private traceTimer?: NodeJS.Timeout;
   private traceKey = ''; // dokumen|versi|blok|seed|input dari trace terakhir yang dikirim ke panel
   private lastTrace?: Trace;
+  private lastCursorKey = '';
+  private revealUntil = 0;
   private editor?: vscode.TextEditor; // editor Go terakhir yang aktif
   /** Kotak Input per file: nilai dari user + seed angka acak (disimpan di workspaceState). */
   private inputs: Record<string, { text: string; seed: number }> = {};
@@ -140,7 +142,10 @@ class Controller implements vscode.Disposable {
         if (isSupported(e.textEditor.document)) {
           this.editor = e.textEditor;
           clearTimeout(this.focusTimer);
-          this.focusTimer = setTimeout(() => void this.sendFocus(e.textEditor), FOCUS_DELAY_MS);
+          this.focusTimer = setTimeout(() => {
+            this.postCursor(e.textEditor);
+            void this.sendFocus(e.textEditor);
+          }, FOCUS_DELAY_MS);
         }
       }),
       vscode.workspace.onDidCloseTextDocument(doc => this.forget(doc)),
@@ -362,6 +367,7 @@ class Controller implements vscode.Disposable {
       this.traceKey = key;
       this.lastTrace = res.trace;
       this.panel.post({ type: 'trace', blockId, trace: res.trace, code: { lines: doc.getText().split(/\r?\n/) } });
+      this.postCursor(this.editor, true);
     } catch (e) {
       this.output.appendLine(`trace failed: ${errMsg(e)}`);
     }
@@ -429,6 +435,7 @@ class Controller implements vscode.Disposable {
       theme: themeId(c.get('theme', 'auto')),
       pixelBg: c.get('pixelBg', true),
       camera: c.get<'follow' | 'fit'>('camera', 'follow'),
+      syncCursor: c.get('syncCursor', false),
       musicFiles: Object.fromEntries(Object.entries(musicFiles()).map(([k, v]) => [k, !!v && !!v.trim()])),
     });
   }
@@ -507,7 +514,7 @@ class Controller implements vscode.Disposable {
         this.pushState();
         break;
       case 'reveal':
-        void this.reveal(m.line);
+        void this.reveal(m.line, m.file);
         break;
       case 'step':
         this.stepLine = m.line;
@@ -570,17 +577,47 @@ class Controller implements vscode.Disposable {
     }
   }
 
-  private async reveal(line: number): Promise<void> {
+  private async reveal(line: number, file?: string): Promise<void> {
     const ed = this.editor;
     if (!ed) {
       return;
     }
-    const shown = await vscode.window.showTextDocument(ed.document, { viewColumn: ed.viewColumn, preserveFocus: false });
+    this.revealUntil = Date.now() + 450;
+    let doc = ed.document;
+    if (file) {
+      const target = path.isAbsolute(file) ? file : path.resolve(path.dirname(ed.document.fileName), file);
+      if (target.toLowerCase() !== ed.document.fileName.toLowerCase()) {
+        try {
+          doc = await vscode.workspace.openTextDocument(vscode.Uri.file(target));
+        } catch {
+          doc = ed.document;
+        }
+      }
+    }
+    const shown = await vscode.window.showTextDocument(doc, { viewColumn: ed.viewColumn, preserveFocus: false });
     const idx = Math.max(0, Math.min(line - 1, shown.document.lineCount - 1));
     const col = shown.document.lineAt(idx).firstNonWhitespaceCharacterIndex;
     const pos = new vscode.Position(idx, col);
     shown.selection = new vscode.Selection(pos, pos);
     shown.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+  }
+
+  private postCursor(editor?: vscode.TextEditor, force = false): void {
+    const ed = editor ?? this.editor;
+    if (!ed) {
+      return;
+    }
+    const line = ed.selection.active.line + 1;
+    let file = '';
+    if (this.editor && ed.document.fileName.toLowerCase() !== this.editor.document.fileName.toLowerCase()) {
+      file = path.relative(path.dirname(this.editor.document.fileName), ed.document.fileName).replace(/\\/g, '/');
+    }
+    const key = `${file}|${line}`;
+    if (!force && key === this.lastCursorKey) {
+      return;
+    }
+    this.lastCursorKey = key;
+    this.panel.post({ type: 'cursor', line, file, fromReveal: Date.now() < this.revealUntil });
   }
 
   private async visualize(uri?: vscode.Uri, line?: number): Promise<void> {

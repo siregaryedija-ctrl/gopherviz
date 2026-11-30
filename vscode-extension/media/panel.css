@@ -129,6 +129,9 @@ h2 {
   display: block;
   image-rendering: pixelated;
 }
+#stage.pannable { cursor: grab; }
+#stage.hit { cursor: pointer; }
+#stage.grabbing { cursor: grabbing; }
 .grip {
   position: absolute;
   right: 3px;
@@ -145,7 +148,39 @@ h2 {
 }
 .stage-frame:hover .grip, .grip.drag { opacity: 0.78; }
 
-.var-toast[hidden], .cam-mini[hidden] { display: none; }
+.var-toast[hidden], .cam-mini[hidden], .stage-tip[hidden] { display: none; }
+.stage-tip {
+  position: absolute;
+  z-index: 6;
+  pointer-events: none;
+  max-width: min(260px, calc(100% - 16px));
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--vscode-editorHoverWidget-background, var(--vscode-editorWidget-background, #252526));
+  color: var(--vscode-foreground, #cccccc);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.34);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.st-title {
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-weight: 700;
+  color: var(--vscode-foreground, #ffffff);
+  overflow-wrap: anywhere;
+}
+.st-sub, .st-extra {
+  color: var(--muted);
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+.st-extra { font-family: var(--vscode-editor-font-family, monospace); font-size: 10.5px; }
+.st-hint {
+  margin-top: 3px;
+  font-size: 10px;
+  color: var(--accent);
+  opacity: 0.9;
+}
 .var-toast {
   position: absolute;
   top: 28px;
@@ -280,7 +315,39 @@ h2 {
 .icon-btn.primary:hover { filter: brightness(1.08); }
 .icon-btn svg, .pill-btn svg, .theme-pick svg { width: 14px; height: 14px; fill: currentColor; fill-rule: evenodd; flex: none; }
 
-.scrub-wrap { flex: 1; min-width: 60px; display: flex; align-items: center; }
+.scrub-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 60px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 9px 0 4px;
+}
+.scrub-marks {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 1px;
+  height: 7px;
+  pointer-events: none;
+}
+.sm-dot {
+  position: absolute;
+  top: 1px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  transform: translateX(-50%);
+  pointer-events: auto;
+  cursor: pointer;
+  opacity: 0.9;
+  transition: transform 0.1s ease, opacity 0.1s ease;
+}
+.sm-dot:hover { transform: translateX(-50%) scale(1.45); opacity: 1; z-index: 2; }
+.sm-out { background: var(--vscode-terminal-ansiGreen, #89d185); }
+.sm-key { background: var(--vscode-terminal-ansiYellow, #e5c07b); }
+.sm-err { background: var(--vscode-editorError-foreground, #f14c4c); }
 #tScrub {
   width: 100%;
   height: 4px;
@@ -419,6 +486,8 @@ body.wide .tlabel { margin-left: auto; }
   overflow-wrap: anywhere;
 }
 .var b { color: var(--vscode-symbolIcon-variableForeground, var(--accent)); font-weight: 600; }
+.var.clickable { cursor: pointer; transition: border-color 0.12s, background 0.12s; }
+.var.clickable:hover { border-color: var(--accent); background: var(--surface-hover); }
 .var.changed { animation: flash 0.8s ease-out; border-color: var(--vscode-editorWarning-foreground, #cca700); }
 @keyframes flash { from { background: var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, 0.33)); } }
 .muted { color: var(--muted); font-size: 12px; }

@@ -17,8 +17,10 @@ export type ToPanel =
   | {
       type: 'config'; speed: number; sound: boolean; music: boolean; details: boolean; size: number;
       /** Fase 13: tema latar (auto = ikut VS Code), latar pixel, tema yang punya file musik sendiri. */
-      theme: string; pixelBg: boolean; camera: 'follow' | 'fit'; musicFiles: Record<string, boolean>;
+      theme: string; pixelBg: boolean; camera: 'follow' | 'fit'; syncCursor: boolean; musicFiles: Record<string, boolean>;
     }
+  /** Baris kursor editor saat ini (untuk Jump to cursor / Auto-sync). */
+  | { type: 'cursor'; line: number; file: string; fromReveal?: boolean }
   /** Isi file musik sendiri untuk satu tema (diminta panel lewat musicFile). */
   | { type: 'musicFile'; theme: string; data?: Uint8Array; mime?: string; error?: string }
   /** Hasil lomba algoritma (Fase 12c), atau pesan error. */
@@ -27,8 +29,8 @@ export type ToPanel =
 /** Pesan dari webview ke ekstensi. */
 export type FromPanel =
   | { type: 'ready' }
-  | { type: 'reveal'; line: number }
-  | { type: 'setConfig'; key: 'speed' | 'sound' | 'music' | 'size' | 'theme' | 'pixelBg' | 'details' | 'camera'; value: number | boolean | string }
+  | { type: 'reveal'; line: number; file?: string }
+  | { type: 'setConfig'; key: 'speed' | 'sound' | 'music' | 'size' | 'theme' | 'pixelBg' | 'details' | 'camera' | 'syncCursor'; value: number | boolean | string }
   /** Panel meminta isi file musik sendiri untuk tema ini. */
   | { type: 'musicFile'; theme: string }
   | { type: 'restart' }
@@ -53,6 +55,8 @@ const ICONS = {
   quiz: 'M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm0 2a5 5 0 1 1 0 10A5 5 0 0 1 8 3zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm0 2a1 1 0 1 1 0 2 1 1 0 0 1 0-2z',
   race: 'M3 1.5h1.5v13H3zM5.5 2h8l-2 3 2 3h-8z',
   camFollow: 'M2 5V2h3v1.5H3.5V5H2zm9-3h3v3h-1.5V3.5H11V2zM2 11v3h3v-1.5H3.5V11H2zm10.5 0v1.5H11V14h3v-3h-1.5zM8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
+  cursor: 'M7.25 1v2.1a4.9 4.9 0 0 0-4.15 4.15H1v1.5h2.1a4.9 4.9 0 0 0 4.15 4.15V15h1.5v-2.1a4.9 4.9 0 0 0 4.15-4.15H15v-1.5h-2.1A4.9 4.9 0 0 0 8.75 3.1V1h-1.5zM8 4.5A3.5 3.5 0 1 1 8 11.5 3.5 3.5 0 0 1 8 4.5zm0 2a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z',
+  sync: 'M6.4 9.6a3 3 0 0 1 0-4.2l2-2a3 3 0 0 1 4.2 4.2l-.9.9-1.1-1.1.9-.9a1.5 1.5 0 0 0-2.1-2.1l-2 2a1.5 1.5 0 0 0 0 2.1l.4.4-1.1 1.1-.3-.4zm3.2-3.2a3 3 0 0 1 0 4.2l-2 2a3 3 0 1 1-4.2-4.2l.9-.9 1.1 1.1-.9.9a1.5 1.5 0 1 0 2.1 2.1l2-2a1.5 1.5 0 0 0 0-2.1l-.4-.4 1.1-1.1.3.4z',
   details: 'M2 3h12v1.5H2zm0 4h8v1.5H2zm0 4h12v1.5H2zm10-4h2v1.5h-2z',
   dice: 'M2 2h12v12H2zM5 4a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm6 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM8 7a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm-3 3a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm6 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2z',
   fxOn: 'M2 6h3l4-3v10L5 10H2V6zm9.2-1.2 1.1-1.1a6 6 0 0 1 0 8.6l-1.1-1.1a4.5 4.5 0 0 0 0-6.4zm-1.8 1.8 1-1a3 3 0 0 1 0 4.8l-1-1a1.5 1.5 0 0 0 0-2.8z',
@@ -69,7 +73,7 @@ export const TRACE_MARKUP = `<div id="tracebar" class="tracebar" hidden>
       <button id="tNext" class="icon-btn" title="Next step (→)" aria-label="Next step">${icon(ICONS.next)}</button>
       <button id="tRestart" class="icon-btn" title="Restart from the beginning (R)" aria-label="Restart from the beginning">${icon(ICONS.restart)}</button>
     </div>
-    <div class="scrub-wrap"><input type="range" id="tScrub" min="0" max="0" value="0" aria-label="Step position"></div>
+    <div class="scrub-wrap"><div id="scrubMarks" class="scrub-marks" aria-hidden="true"></div><input type="range" id="tScrub" min="0" max="0" value="0" aria-label="Step position"></div>
     <span id="tLabel" class="tlabel"></span>
   </div>
   <div id="actionbar" class="actionbar">
@@ -79,6 +83,8 @@ export const TRACE_MARKUP = `<div id="tracebar" class="tracebar" hidden>
       <button id="tRec" class="pill-btn rec-btn" title="Record the animation (GIF / MP4 / WebM)" hidden>${icon(ICONS.rec)}<span>Rec</span></button>
     </div>
     <div class="pill-group view-group" role="group" aria-label="View options">
+      <button id="tJumpCursor" class="pill-btn" title="Jump animation to editor cursor line (G)" hidden>${icon(ICONS.cursor)}<span>Cursor</span></button>
+      <button id="tSync" class="pill-btn" aria-pressed="false" title="Auto-sync animation with editor cursor" hidden>${icon(ICONS.sync)}<span>Sync</span></button>
       <button id="tCam" class="pill-btn" aria-pressed="true" title="Camera mode: Follow keeps wide stages zoomed on the Gopher; Fit shows the whole stage">${icon(ICONS.camFollow, 'camIco')}<span id="tCamLabel">Follow</span></button>
       <button id="tDetails" class="pill-btn" aria-pressed="false" title="Show or hide variables, code details, and block list">${icon(ICONS.details)}<span>Details</span></button>
     </div>
@@ -340,6 +346,7 @@ export class LoopPanel implements vscode.Disposable, vscode.WebviewViewProvider 
           <canvas id="stage" width="768" height="384" aria-label="Pixel stage: the Gopher walks through every part of the code"></canvas>
         </div>
         <div id="varToast" class="var-toast" aria-live="polite" hidden></div>
+        <div id="stageTip" class="stage-tip" hidden></div>
         <div id="camMini" class="cam-mini" title="Click or drag to pan camera" hidden><div id="camView" class="cam-view"></div><div id="camDot" class="cam-dot"></div></div>
         <div id="grip" class="grip" title="Drag to resize the picture (double-click: full size)" hidden></div>
         <div id="overlay" class="overlay" hidden>

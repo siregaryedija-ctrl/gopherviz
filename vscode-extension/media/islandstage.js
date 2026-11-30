@@ -43,17 +43,20 @@
       for (const s of steps) addFile(fileOf(s.file));
 
       // pondok (fungsi) per pulau, dari langkah call; file fungsi = file langkah berikutnya di lantainya
-      const huts = {};
-      order.forEach(f => { huts[f] = []; });
-      const addHut = (file, fn) => { if (!huts[file].includes(fn)) huts[file].push(fn); };
-      const calleeFile = i => {
+      const huts = {}, meta = {};
+      order.forEach(f => { huts[f] = []; meta[f] = {}; });
+      const addHut = (file, fn) => {
+        if (!huts[file].includes(fn)) huts[file].push(fn);
+        if (!meta[file][fn]) meta[file][fn] = { line: 0, args: '', ret: null };
+      };
+      const calleeInfo = i => {
         const d = steps[i].depth || 0;
         for (let j = i + 1; j < steps.length; j++) {
           const dj = steps[j].depth || 0;
           if (dj < d) break;
-          if (dj === d) return fileOf(steps[j].file);
+          if (dj === d) return { file: fileOf(steps[j].file), line: steps[j].line || 0 };
         }
-        return fileOf(steps[i].file);
+        return { file: fileOf(steps[i].file), line: steps[i].line || 0 };
       };
       const views = [];
       const stack = []; // [{ fn, file, args }]
@@ -62,6 +65,7 @@
       if (!first || first.phase !== 'call') {
         stack[0] = { fn: blockFn, file: fileOf(first && first.file), args: '' };
         addHut(stack[0].file, blockFn);
+        meta[stack[0].file][blockFn].line = (trace.block && trace.block.line) || (first && first.line) || 1;
       }
       let at = null;
       steps.forEach((s, i) => {
@@ -69,11 +73,14 @@
         const v = { step: s, i, act: 'hit' };
         if (s.reason === 'panic') v.act = 'panic';
         if (s.phase === 'call') {
-          const file = calleeFile(i);
+          const info = calleeInfo(i), file = info.file;
           stack.length = d;
           v.caller = stack[d - 1] || { fn: null, file: fileOf(s.file) };
           stack[d] = { fn: hutName(s.func), file, args: s.args || '' };
           addHut(file, stack[d].fn);
+          const hm = meta[file][stack[d].fn];
+          if (!hm.line && info.line) hm.line = info.line;
+          if (s.args) hm.args = s.args;
           v.act = 'call';
         } else if (s.phase === 'return') {
           v.act = 'return';
@@ -83,6 +90,9 @@
           v.act = v.act === 'panic' ? 'panic' : 'exit';
         }
         v.cur = Object.assign({}, stack[Math.min(d, stack.length - 1)] || stack[stack.length - 1] || { fn: blockFn, file: fileOf(s.file) });
+        const hmCur = (meta[v.cur.file] || {})[v.cur.fn];
+        if (hmCur && s.line && (!hmCur.line || s.line < hmCur.line) && v.act !== 'call') hmCur.line = s.line;
+        if (hmCur && v.act === 'return' && s.return != null && s.return !== '') hmCur.ret = s.return;
         v.stack = stack.slice(0, d + 1).filter(Boolean).map(f => Object.assign({}, f));
         v.from = at;
         at = { fn: v.cur.fn, file: v.cur.file };
@@ -94,6 +104,7 @@
       });
       this.order = order;
       this.huts = huts;
+      this.hutMeta = meta;
       this.focusName = focus;
       this.blockId = trace.block ? trace.block.id : '';
       this.blockName = blockFn;
@@ -260,6 +271,12 @@
         const signY = Math.max(TOP + 4, isle.topY - 62);
         P.box(w, lx, signY, lw, 11, active ? '#fff3a8' : '#ffffff', P.INK);
         P.text(w, label, lx + 4, signY + 3, P.INK);
+        P.hit(w, lx, signY, lw, 11, {
+          title: f,
+          sub: `${Object.keys(isle.huts).length} functions`,
+          line: 1,
+          file: f === this.focusName ? '' : f,
+        });
         P.rect(w, Math.round(isle.x + isle.w / 2), signY + 11, 1, 6, P.INK);
         for (const fn in isle.huts) {
           const h = isle.huts[fn];
@@ -276,6 +293,17 @@
           const name = P.fit(fn + '()', 14), nw = P.textW(name) + 6;
           P.box(w, Math.round(h.cx - nw / 2), by - 17, nw, 9, on ? '#fff3a8' : '#ffffff', on ? '#c2457a' : P.INK);
           P.textCenter(w, name, h.cx, by - 15, on ? '#c2457a' : P.INK);
+          const hm = (this.hutMeta && this.hutMeta[f] && this.hutMeta[f][fn]) || {};
+          const sf = (v.stack || []).slice().reverse().find(x => x.file === f && x.fn === fn);
+          const argsTxt = sf && sf.args ? `args: (${sf.args})` : hm.args ? `last call: (${hm.args})` : '';
+          const retTxt = hm.ret != null && hm.ret !== '' ? `→ ${hm.ret}` : '';
+          P.hit(w, h.x - 4, by - 17, h.w + 8, 35, {
+            title: `${fn}()`,
+            sub: `${f}${hm.line ? ':' + hm.line : ''}`,
+            extra: [argsTxt, retTxt].filter(Boolean).join(' '),
+            line: hm.line || 0,
+            file: f === this.focusName ? '' : f,
+          });
         }
         w.globalAlpha = 1;
       }

@@ -215,6 +215,12 @@
           P.box(w, Math.round(p.x - P.textW(r) / 2 - 2), Math.round(p.y + R + 1), P.textW(r) + 4, 8, '#fff8fb', '#e0a22a');
           P.textCenter(w, r, p.x, Math.round(p.y + R + 3), '#a5622a');
         }
+        P.hit(w, Math.round(p.x - R), Math.round(p.y - R), R * 2, R * 2, {
+          title: `Node ${n.label}`,
+          sub: (visited ? `Visited #${v.order.get(n.id)}` : 'Unvisited') + (v.badges[n.id] != null ? ` · ret ${v.badges[n.id]}` : ''),
+          line: s.line || 0,
+          file: s.file || '',
+        });
       }
       // Gopher memanjat: dari simpul sebelumnya ke simpul ini
       const from = v.from ? this.spot(v.from) : here;

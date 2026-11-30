@@ -163,6 +163,12 @@
           P.box(w, p.x + R - 3, p.y + R - 4, P.textW(lbl) + 4, 8, '#ffffff', '#2f8a5c');
           P.text(w, lbl, p.x + R - 1, p.y + R - 2, '#2f8a5c');
         }
+        P.hit(w, Math.round(p.x - R), Math.round(p.y - R), R * 2, R * 2, {
+          title: `Node ${n}`,
+          sub: k >= 0 && v.visited.has(n) ? `Visited #${k + 1}` : inFront.has(n) ? 'In frontier' : 'Unvisited',
+          line: v.step.line || 0,
+          file: v.step.file || '',
+        });
       }
 
       // Gopher di atas simpul yang sedang diproses (melompat dari simpul sebelumnya)

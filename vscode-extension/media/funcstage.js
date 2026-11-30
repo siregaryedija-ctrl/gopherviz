@@ -262,13 +262,21 @@
         // label lantai: nama fungsi + argumen persis seperti di kode, selebar dunia
         const label = P.fit(`${d}. ${f.fn || ''}(${f.args || ''})`, Math.floor((this.W - X_TILES + 4) / 4));
         P.text(w, label, X_TILES - 8, gy - 21, active ? '#5a43a0' : '#7a5f98');
+        P.hit(w, X_TILES - 8, gy - 22, this.W - X_TILES, 9, {
+          title: `${f.fn || ''}(${f.args || ''})`,
+          sub: `Depth ${d}` + (f.block && f.block.line ? ` · line ${f.block.line}` : ''),
+          line: (f.block && f.block.line) || 0,
+        });
         // ubin isi fungsi
         const body = f.block && f.block.body ? f.block.body : [];
         if (!body.length) P.text(w, f.block ? 'EMPTY' : 'OUTER FUNCTION', X_TILES - 6, gy - 7, '#9a5f7c');
         const row = this.rowOf(f.block);
         body.forEach((n, j) => {
           const hit = active && v.act === 'hit' && v.tile === j;
-          if (row[j]) P.labelTile(w, row[j], gy, n.kind, hit && a > 0.45 ? (a - 0.45) / 0.4 : 0);
+          if (row[j]) {
+            P.labelTile(w, row[j], gy, n.kind, hit && a > 0.45 ? (a - 0.45) / 0.4 : 0);
+            P.hit(w, row[j].x, gy - 14, row[j].w, 14, { title: n.text || row[j].label, sub: n.line ? `line ${n.line}` : '', line: n.line || 0 });
+          }
         });
         // tempat koin return di ujung kanan
         P.rect(w, this.exitX, gy - 3, 8, 3, '#e0a22a');

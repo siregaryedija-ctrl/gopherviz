@@ -240,6 +240,7 @@
   /** Gambar latar panggung setiap frame: tema (bergerak) di bawah isi canvas latar. */
   function drawBg(w, bg) {
     w.canvas.__focusX = null;
+    w.canvas.__hits = [];
     const dst = w.canvas.__texts;
     if (dst) dst.length = 0; // latar = awal frame: teks frame sebelumnya yang belum dipresent dibuang
     if (G.theme) G.theme.drawBg(w, bg);
@@ -290,6 +291,12 @@
     return u;
   }
 
+  /** Daftarkan area interaktif (koordinat dunia) untuk tooltip/klik pada panggung. */
+  function hit(c, x, y, w, h, info) {
+    if (!c || !c.canvas || !info || !(w > 0 && h > 0)) return;
+    (c.canvas.__hits || (c.canvas.__hits = [])).push({ x, y, w, h, info });
+  }
+
   /**
    * Menampilkan SELURUH dunia (worldW x worldH piksel dunia) di canvas, tanpa kamera yang menggeser
    * (keputusan user 2026-10-07: seluruh struktur harus terlihat). Ukuran canvas mengikuti bentuk
@@ -305,6 +312,8 @@
       canvas.height = ch;
     }
     canvas.__k = k;
+    canvas.__worldW = worldW;
+    canvas.__worldH = worldH;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.imageSmoothingEnabled = false;
     // tema mode halus: latar beresolusi penuh di bawah dunia (dunia transparan di bagian latar)
@@ -314,6 +323,8 @@
     }
     ctx.drawImage(world, 0, 0, worldW, worldH, 0, 0, cw, ch);
     canvas.__focusX = world.__focusX != null ? world.__focusX : null;
+    canvas.__hits = world.__hits || [];
+    world.__hits = [];
     flushTexts(ctx, world, k, 0, 0, 1);
     fxDraw(ctx, world, worldW, worldH, k);
     return k;
@@ -781,7 +792,7 @@
 
   G.pixel = {
     INK, VCOL, ui, hudBar, codeBar, clamp, lerp, ease, bounce, mix, gopher, text, textW, textCenter, tag, fit, smoothText, flushTexts, drawText, panicWord, stopKind: null,
-    disc, ell, rect, box, dashedBox, dashedLine, bubble, stamp, paintWorld, fxUpdate, clearFx, pop, arcLine,
+    disc, ell, rect, box, dashedBox, dashedLine, bubble, stamp, paintWorld, fxUpdate, clearFx, pop, arcLine, hit,
     along, present, drawGopher, shadow, paintSky, drawBg, tile, nodeAt, NODE_COL, wallLabel, wallLayout, drawWall, cube, cubeDepth, stmtLabel, tileRow, labelTile,
   };
 })(window.GV = window.GV || {});

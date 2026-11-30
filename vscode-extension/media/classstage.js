@@ -325,6 +325,12 @@
         P.box(w, Math.round(h.x + h.size.w / 2 - lw / 2), ly, lw, 9, v.self === h.id ? '#fff3a8' : '#ffffff', P.INK);
         P.textCenter(w, label, h.x + h.size.w / 2, ly + 2, P.INK);
         if (v.copy && v.self === h.id) P.textCenter(w, 'COPY', h.x + h.size.w / 2, h.gy + 5, '#8a6ac8');
+        P.hit(w, h.x, ly, h.size.w, Math.max(12, h.gy - ly), {
+          title: `${o.name || o.id} : ${o.class}`,
+          sub: o.fields.map(f => `${f.name}=${f.points ? '→' + ((v.objs[f.points] && v.objs[f.points].name) || f.points) : f.value}`).join(', ') || '(no fields)',
+          line: s.line || 0,
+          file: s.file || '',
+        });
       }
 
       // tali pointer: field berisi object lain

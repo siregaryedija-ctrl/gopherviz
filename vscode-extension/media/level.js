@@ -137,6 +137,7 @@
         // balok di udara bernomor urut; di tanah di bawahnya nama perintahnya (print, sum+=). Pipa/pintu
         // (break, return) sudah berlabel kata kuncinya di atasnya.
         loop.body.forEach((n, i) => add({ type: 'node', idx: i, kind: n.kind, ref: n.ref, air: AIR.has(n.kind), label: String(i + 1),
+          line: n.line || 0, text: n.text || '',
           name: AIR.has(n.kind) && n.kind !== 'empty' ? P.fit(groundName(n), 6) : '' }));
       }
       if (loop.kind === 'for3' && loop.header.post) add({ type: 'post', label: 'POST' });
@@ -686,6 +687,17 @@
         }
       }
       this.labelFor(w, it, now);
+      if (!this.loop) return;
+      const hdr = (this.loop.header && this.loop.header.text) || '';
+      if (it.type === 'start' || it.type === 'gate' || it.type === 'post') {
+        P.hit(w, it.x - 10, GY - 28, 20, 32, { title: hdr || it.label, sub: `${it.label} · line ${this.loop.line}`, line: this.loop.line || 0 });
+      } else if (it.type === 'node' && it.kind !== 'empty') {
+        P.hit(w, it.x - 9, it.air ? BLOCK_Y - 2 : GY - 20, 18, it.air ? 18 : 22, {
+          title: it.text || it.name || it.label,
+          sub: it.line ? `line ${it.line}` : '',
+          line: it.line || 0,
+        });
+      }
     }
 
     drawGate(w, it) {

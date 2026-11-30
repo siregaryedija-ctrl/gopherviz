@@ -208,6 +208,11 @@
           ],
           "description": "Camera mode for wide stages. You can also toggle Follow / Fit directly in the panel toolbar."
         },
+        "gopherviz.syncCursor": {
+          "type": "boolean",
+          "default": false,
+          "description": "Automatically jump the animation to the editor's cursor line when moving the cursor inside the visualized block. You can also toggle Sync or press G in the panel."
+        },
         "gopherviz.musicFiles": {
           "type": "object",
           "default": {},
