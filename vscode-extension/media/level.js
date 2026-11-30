@@ -765,19 +765,13 @@
     }
 
     drawGopher(w, now) {
-      if (this.worldW > 0) w.canvas.__focusX = P.clamp(this.gx / this.worldW, 0, 1);
       const step = this.walking ? Math.floor(now / 140) % 2 : 0;
-      const spr = P.gopher(GOPHER_V, this.face, step);
-      const bob = this.walking && step ? -1 : 0;
-      const x = Math.round(this.gx - 8), y = GY + 2 - spr.height + Math.round(this.gy) + bob;
-      if (this.gy <= 2) P.shadow(w, this.gx, GY, -this.gy, P.clamp(this.alpha, 0, 1)); // tidak saat masuk pipa
-      w.globalAlpha = P.clamp(this.alpha, 0, 1);
-      w.drawImage(spr, x, y);
-      w.globalAlpha = 1;
+      const head = P.drawGopher(w, this.gx, GY + this.gy, this.face, step, this.alpha, this.gy > 2 ? false : GY);
+      if (this.worldW > 0) w.canvas.__focusX = P.clamp(this.gx / this.worldW, 0, 1);
       if (this.waiting) {
-        const by = y - 14 + (Math.floor(now / 300) % 2 ? -1 : 0);
-        P.box(w, x + 3, by, 11, 10, '#ffffff', P.INK);
-        P.text(w, '?', x + 7, by + 3, P.INK);
+        const by = head - 13 + (Math.floor(now / 300) % 2 ? -1 : 0);
+        P.box(w, Math.round(this.gx - 5), by, 11, 10, '#ffffff', P.INK);
+        P.text(w, '?', Math.round(this.gx - 1), by + 3, P.INK);
       }
     }
   }

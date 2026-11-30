@@ -50,12 +50,15 @@
   ];
   const cache = new Map();
 
-  /** Sprite gopher 16 piksel lebar; tinggi bertambah 2 piksel per nilai v. */
-  function gopher(v, face, step) {
-    const key = v + face + (step || 0);
+  /** Sprite gopher 16 piksel lebar; tinggi bertambah 2 piksel per nilai v. dir = lirikan (-1 kiri, 0 tengah, 1 kanan). */
+  function gopher(v, face, step, dir) {
+    const f = face || 'idle', d = f === 'idle' ? (dir || 0) : 0;
+    const key = v + f + (step || 0) + d;
     if (cache.has(key)) return cache.get(key);
     const head = HEAD.slice();
-    if (FACES[face]) FACES[face].forEach((r, k) => { head[3 + k] = r; });
+    if (FACES[f]) FACES[f].forEach((r, k) => { head[3 + k] = r; });
+    else if (d < 0) { head[4] = '.obwkwwbbkwwwbo.'; head[5] = '.obwkwwbbkwwwbo.'; }
+    else if (d > 0) { head[4] = '.obwwwkbbwwkwbo.'; head[5] = '.obwwwkbbwwkwbo.'; }
     const body = [];
     for (let r = 0; r < 2 + v * 2; r++) body.push(r === 1 ? ARMS : BODY);
     const rows = [...head, ...body, ...FEET[step ? 1 : 0]];
@@ -312,6 +315,7 @@
     ctx.drawImage(world, 0, 0, worldW, worldH, 0, 0, cw, ch);
     canvas.__focusX = world.__focusX != null ? world.__focusX : null;
     flushTexts(ctx, world, k, 0, 0, 1);
+    fxDraw(ctx, world, worldW, worldH, k);
     return k;
   }
 
@@ -463,19 +467,180 @@
   /** Aktifkan teks halus untuk canvas (dunia panggung yang dipresent, adegan error). */
   const smoothText = cv => { if (!cv.__texts) cv.__texts = []; return cv; };
 
+  let fxClock = 0, fxParts = [], fxPops = [], lastGPos = null;
+
+  function fxUpdate(dt) {
+    fxClock += dt;
+    const s = dt / 1000;
+    if (fxParts.length) {
+      fxParts = fxParts.filter(p => {
+        p.vy += (p.g || 0) * s;
+        p.x += p.vx * s;
+        p.y += p.vy * s;
+        p.life -= dt;
+        return p.life > 0;
+      });
+    }
+    if (fxPops.length) {
+      fxPops = fxPops.filter(p => {
+        p.life -= dt;
+        return p.life > 0;
+      });
+    }
+  }
+
+  function clearFx() {
+    fxParts.length = 0;
+    fxPops.length = 0;
+    lastGPos = null;
+  }
+
+  function spawnDust(x, y, count, dir) {
+    const col = ui().muted;
+    for (let i = 0; i < count; i++) {
+      if (fxParts.length >= 90) break;
+      const vx = dir ? -dir * (10 + Math.random() * 14) : (i % 2 ? 1 : -1) * (8 + Math.random() * 14);
+      fxParts.push({ kind: 'dust', x: x + (Math.random() - 0.5) * 6, y: y + (Math.random() - 0.5) * 2, vx, vy: -8 - Math.random() * 12, g: 38, life: 240 + Math.random() * 140, max: 380, col, s: Math.random() > 0.5 ? 2 : 1 });
+    }
+  }
+
+  function spawnSpark(x, y) {
+    const cols = ['#f1d064', '#ffffff', '#f5a3bf'];
+    for (let i = 0; i < 2; i++) {
+      if (fxParts.length >= 90) break;
+      fxParts.push({ kind: 'spark', x: x + (Math.random() - 0.5) * 14, y: y - 4 + (Math.random() - 0.5) * 10, vx: (Math.random() - 0.5) * 14, vy: -14 - Math.random() * 12, g: 12, life: 360 + Math.random() * 180, max: 540, col: cols[Math.floor(Math.random() * cols.length)], s: 1 });
+    }
+  }
+
+  /** Popup retro melayang di atas Gopher / titik aksi. */
+  function pop(label, opts) {
+    const s = String(label || '').trim();
+    if (!s) return;
+    const o = opts || {};
+    const ax = o.x != null ? o.x : (lastGPos ? lastGPos.x : null);
+    let ay = o.y != null ? o.y : (lastGPos ? lastGPos.y : null);
+    if (ax == null || ay == null) return;
+    for (const p of fxPops) {
+      if (Math.abs(p.x - ax) < 28 && Math.abs(p.y - ay) < 10) ay -= 11;
+    }
+    if (fxPops.length >= 3) fxPops.shift();
+    const max = o.life || 840;
+    fxPops.push({ s: fit(s, 14), x: ax, y: ay, life: max, max, col: o.col || ui().accent, bg: o.bg || ui().panelBg });
+  }
+
+  /** Garis lengkung putus-putus gaya retro untuk swap array atau lompatan pohon. */
+  function arcLine(c, x0, y0, x1, y1, lift, col, prog) {
+    const p = clamp(prog == null ? 1 : prog, 0, 1);
+    if (p <= 0) return;
+    const steps = Math.max(8, Math.round(Math.hypot(x1 - x0, y1 - y0) / 3));
+    const maxK = Math.max(1, Math.round(steps * p));
+    c.fillStyle = col;
+    let lx = x0, ly = y0;
+    for (let k = 0; k <= maxK; k++) {
+      const u = (k / steps) * p;
+      const x = Math.round(lerp(x0, x1, u));
+      const y = Math.round(lerp(y0, y1, u) - Math.sin(Math.PI * u) * lift);
+      lx = x; ly = y;
+      if (k % 2 === 0 || k === maxK) c.fillRect(x, y, 2, 1);
+    }
+    c.fillStyle = mix(col, '#ffffff', 0.45);
+    c.fillRect(lx - 1, ly - 1, 2, 2);
+  }
+
+  /** Gambar partikel debu, kilau happy, dan popup melayang pada lapisan atas present(). */
+  function fxDraw(ctx, world, worldW, worldH, k) {
+    if (!fxParts.length && !fxPops.length) return;
+    ctx.save();
+    ctx.setTransform(k, 0, 0, k, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    for (const p of fxParts) {
+      const alpha = clamp(p.life / p.max, 0, 1);
+      ctx.globalAlpha = p.kind === 'dust' ? alpha * 0.72 : alpha;
+      const px = Math.round(p.x), py = Math.round(p.y);
+      ctx.fillStyle = p.col;
+      if (p.kind === 'spark') {
+        ctx.fillRect(px - 1, py, 3, 1);
+        ctx.fillRect(px, py - 1, 1, 3);
+      } else {
+        ctx.fillRect(px, py, p.s || 1, p.s || 1);
+      }
+    }
+    for (const p of fxPops) {
+      const u = 1 - p.life / p.max;
+      const alpha = u > 0.72 ? clamp((1 - u) / 0.28, 0, 1) : 1;
+      const popScale = u < 0.16 ? 1 + (1 - u / 0.16) * 0.24 : 1;
+      const w = textW(p.s) + 6, h = 9;
+      const cx = clamp(p.x, w / 2 + 2, worldW - w / 2 - 2);
+      const y = clamp(Math.round(p.y - ease(Math.min(1, u * 1.1)) * 13), 18, Math.max(20, worldH - 20));
+      const bx = Math.round(cx - (w * popScale) / 2), by = Math.round(y - (h * popScale) / 2);
+      const bw = Math.max(6, Math.round(w * popScale)), bh = Math.max(5, Math.round(h * popScale));
+      ctx.globalAlpha = alpha;
+      box(ctx, bx, by, bw, bh, p.bg, p.col);
+      smooth(ctx, { s: p.s, x: bx + 3 * popScale, y: by + 2 * popScale, col: p.col, size: popScale, a: 1, m: new DOMMatrix().scale(k, k) }, 1, 0, 0, alpha);
+      ctx.setTransform(k, 0, 0, k, 0, 0);
+    }
+    ctx.restore();
+  }
+
   /**
    * Gopher biru berdiri dengan kaki di groundY. Mengembalikan y kepala. floorY = tanah di bawahnya saat
-   * melompat (bayangan tetap di tanah dan mengecil makin tinggi lompatannya).
+   * melompat (false = tanpa bayangan saat masuk pipa); lengkap dengan squash/stretch, kedip, lirikan & debu.
    */
   function drawGopher(c, x, groundY, face, step, alpha, floorY) {
     if (c.canvas && c.canvas.width > 0) c.canvas.__focusX = clamp(x / c.canvas.width, 0, 1);
-    const spr = gopher(2, face || 'idle', step || 0);
+    const st = c.canvas.__gState || (c.canvas.__gState = { x, gy: groundY, air: false, sqT: 0, dir: 0, restT: 0, dustCd: 0, sparkCd: 0, t: fxClock });
+    const dt = Math.max(0, Math.min(80, fxClock - st.t));
+    const dx = x - st.x, dy = groundY - st.gy;
+    if (Math.abs(dx) > 0.35) { st.dir = dx > 0 ? 1 : -1; st.restT = 0; }
+    else { st.restT += dt; if (st.restT > 650) st.dir = 0; }
+    const airH = typeof floorY === 'number' ? Math.max(0, floorY - groundY) : 0;
+    const rising = dy < -0.5, inAir = airH > 1.5 || rising;
+    if (st.air && !inAir && dy >= -0.1) {
+      st.sqT = 180;
+      spawnDust(x, groundY + 1, 6, 0);
+    }
+    st.air = inAir;
+    if (st.sqT > 0) st.sqT = Math.max(0, st.sqT - dt);
+    if (st.dustCd > 0) st.dustCd = Math.max(0, st.dustCd - dt);
+    if (st.sparkCd > 0) st.sparkCd = Math.max(0, st.sparkCd - dt);
+    if (!inAir && Math.abs(dx) > 0.55 && st.dustCd <= 0) {
+      spawnDust(x - st.dir * 5, groundY + 1, 2, st.dir);
+      st.dustCd = 110;
+    }
+    let effFace = face || 'idle';
+    if (effFace === 'idle' && (fxClock % 3200) < 130) effFace = 'blink';
+    const spr = gopher(2, effFace, step || 0, st.dir);
+    let sx = 1, sy = 1;
+    if (st.sqT > 0) {
+      const k = Math.sin((st.sqT / 180) * Math.PI);
+      sx = 1 + 0.18 * k;
+      sy = 1 - 0.16 * k;
+    } else if (inAir && dy < -0.15) {
+      sx = 0.88; sy = 1.14;
+    } else if (inAir) {
+      sx = 0.94; sy = 1.06;
+    } else if (Math.abs(dx) < 0.2) {
+      sy = 1 + Math.sin(fxClock / 300) * 0.03;
+    }
     const a = clamp(alpha == null ? 1 : alpha, 0, 1);
-    shadow(c, x, floorY == null ? groundY : floorY, (floorY == null ? 0 : floorY - groundY), a);
+    if (floorY !== false) shadow(c, x, floorY == null ? groundY : floorY, (floorY == null ? 0 : floorY - groundY), a);
+    const dw = Math.max(8, Math.round(spr.width * sx)), dh = Math.max(8, Math.round(spr.height * sy));
+    const dxPos = Math.round(x - dw / 2), dyPos = Math.round(groundY + 2 - dh);
     c.globalAlpha = a;
-    c.drawImage(spr, Math.round(x - 8), Math.round(groundY + 2 - spr.height));
+    c.drawImage(spr, 0, 0, spr.width, spr.height, dxPos, dyPos, dw, dh);
+    if (effFace === 'happy' && st.sparkCd <= 0) {
+      spawnSpark(x, dyPos);
+      st.sparkCd = 230;
+    }
+    if (effFace === 'shock') {
+      const syDrop = dyPos + 2 + (Math.floor(fxClock / 160) % 2);
+      rect(c, dxPos + dw - 2, syDrop, 2, 3, '#55b6ff');
+      rect(c, dxPos + dw - 2, syDrop, 1, 1, '#ffffff');
+    }
     c.globalAlpha = 1;
-    return Math.round(groundY + 2 - spr.height);
+    st.x = x; st.gy = groundY; st.t = fxClock;
+    lastGPos = { x, y: dyPos - 4 };
+    return dyPos;
   }
 
   /** Bayangan lonjong di tanah (x = tengah, y = garis tanah); h = tinggi lompatan di atasnya. */
@@ -616,7 +781,7 @@
 
   G.pixel = {
     INK, VCOL, ui, hudBar, codeBar, clamp, lerp, ease, bounce, mix, gopher, text, textW, textCenter, tag, fit, smoothText, flushTexts, drawText, panicWord, stopKind: null,
-    disc, ell, rect, box, dashedBox, dashedLine, bubble, stamp, paintWorld,
+    disc, ell, rect, box, dashedBox, dashedLine, bubble, stamp, paintWorld, fxUpdate, clearFx, pop, arcLine,
     along, present, drawGopher, shadow, paintSky, drawBg, tile, nodeAt, NODE_COL, wallLabel, wallLayout, drawWall, cube, cubeDepth, stmtLabel, tileRow, labelTile,
   };
 })(window.GV = window.GV || {});
