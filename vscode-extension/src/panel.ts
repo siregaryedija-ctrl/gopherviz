@@ -339,6 +339,8 @@ export class LoopPanel implements vscode.Disposable, vscode.WebviewViewProvider 
         <div id="stageViewport" class="stage-viewport">
           <canvas id="stage" width="768" height="384" aria-label="Pixel stage: the Gopher walks through every part of the code"></canvas>
         </div>
+        <div id="varToast" class="var-toast" aria-live="polite" hidden></div>
+        <div id="camMini" class="cam-mini" title="Click or drag to pan camera" hidden><div id="camView" class="cam-view"></div><div id="camDot" class="cam-dot"></div></div>
         <div id="grip" class="grip" title="Drag to resize the picture (double-click: full size)" hidden></div>
         <div id="overlay" class="overlay" hidden>
           <div class="overlay-card">

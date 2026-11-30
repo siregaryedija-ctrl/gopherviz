@@ -117,6 +117,7 @@
     stageScale = P_clamp(config.size / 100, 0.25, 1);
     // Bawaan: panel hanya gambar (keputusan user 2026-10-07); rincian dapat dibuka cepat lewat tombol Details.
     document.body.classList.toggle('pic', !config.details);
+    if (config.details) clearVarToast();
     $('tDetails').setAttribute('aria-pressed', String(config.details));
     $('tCam').setAttribute('aria-pressed', String(config.camera === 'follow'));
     $('tCamLabel').textContent = config.camera === 'follow' ? 'Follow' : 'Fit';
@@ -573,6 +574,9 @@
     syncActionButtons();
     quiz.open = null;
     raceView.stop(); // kode berubah: hasil lomba lama tidak berlaku
+    if (G.pixel && G.pixel.clearFx) G.pixel.clearFx();
+    clearVarToast();
+    syncMinimap();
     tp.outLen = 0;
     vscode.postMessage({ type: 'step', line: 0 }); // hapus sorotan baris di editor
     highlightPart(null);
@@ -586,7 +590,48 @@
     userScrollUntil = 0;
     tp.cues = tp.p.cues(tp.i).sort((a, b) => a.t - b.t);
     tp.ci = silent ? tp.cues.length : 0;
-    stepUI();
+    tp.popStep = !silent && (tp.boost[tp.i] || 1) < 2.5 ? tp.i : -1;
+    stepUI(silent);
+  }
+
+  function emitStepPop(v) {
+    const s = v && v.step;
+    if (!s || !G.pixel || !G.pixel.pop) return;
+    if (s.reason === 'panic') { G.pixel.pop('BOOM!', { col: '#d9467c' }); return; }
+    if (s.phase === 'return' && s.return != null && s.return !== '') G.pixel.pop('↩ ' + G.pixel.fit(s.return, 12), { col: '#c97a16' });
+    if (s.output && s.output.trim()) G.pixel.pop('"' + G.pixel.fit(s.output.trim(), 12) + '"', { col: '#237a4b' });
+    if (s.ops && s.ops.length) {
+      for (const o of s.ops) {
+        if (o.op === 'swap' && tp.r !== dataR) { G.pixel.pop('SWAP!', { col: '#d9467c' }); break; }
+        if (o.op === 'push' || o.op === 'append') { G.pixel.pop('+' + G.pixel.fit(o.value != null ? o.value : '', 8), { col: '#1f7a8c' }); break; }
+        if (o.op === 'pop' || o.op === 'delete') { G.pixel.pop('-' + G.pixel.fit(o.value != null ? o.value : (o.key || ''), 8), { col: '#d9467c' }); break; }
+      }
+    }
+  }
+
+  let toastTimer = 0, toastHideTimer = 0;
+  function clearVarToast() {
+    clearTimeout(toastTimer); clearTimeout(toastHideTimer);
+    const el = $('varToast');
+    if (el) { el.hidden = true; el.classList.remove('fade'); el.innerHTML = ''; }
+  }
+  function updateVarToast(prev, vars, silent) {
+    const el = $('varToast');
+    if (!el) return;
+    if (config.details || raceView.active || silent || tp.i === 0 || !vars) { clearVarToast(); return; }
+    const keys = Object.keys(vars).sort().filter(k => (k in prev ? prev[k] !== vars[k] : true));
+    if (!keys.length) return;
+    clearTimeout(toastTimer); clearTimeout(toastHideTimer);
+    el.classList.remove('fade');
+    el.innerHTML = keys.slice(0, 3).map(k => {
+      const oldV = k in prev ? `<span class="vt-old">${esc(G.pixel.fit(prev[k], 10))}</span><span class="vt-arr">→</span>` : '';
+      return `<div class="vt-pill"><span class="vt-name">${esc(k)}</span>${oldV}<span class="vt-new">${esc(G.pixel.fit(vars[k], 12))}</span></div>`;
+    }).join('');
+    el.hidden = false;
+    toastTimer = setTimeout(() => {
+      el.classList.add('fade');
+      toastHideTimer = setTimeout(() => { el.hidden = true; el.classList.remove('fade'); }, 420);
+    }, 1600);
   }
 
   function fireCues(t) {
@@ -610,7 +655,7 @@
     return k >= 0 ? k : brs.findIndex(br => nodeAt(br.body, line) >= 0);
   }
 
-  function stepUI() {
+  function stepUI(silent) {
     const v = tp.view[tp.i], s = v.step;
     const group = v.group && v.group.length > 1 ? `${s.loop} runs ${v.group.length} steps · ` : '';
     const floor = tp.r === laneR ? (s.g && !(s.note || '').startsWith(`G${s.g} `) ? `G${s.g} · ` : '') : s.depth ? `floor ${s.depth} · ` : '';
@@ -625,6 +670,7 @@
     $('varsSection').hidden = !!s.mem;
     if (s.mem) {
       $('mem').innerHTML = G.memory.render(s.mem, before && before.mem);
+      clearVarToast();
     } else {
       const prev = (before && before.vars) || {};
       const vars = s.vars || {};
@@ -632,6 +678,7 @@
         const changed = tp.i > 0 && prev[k] !== vars[k];
         return `<span class="var${changed ? ' changed' : ''}"><b>${esc(k)}</b> = ${esc(vars[k])}</span>`;
       }).join('') || '<span class="muted">No variables yet.</span>';
+      updateVarToast(prev, vars, silent);
     }
 
     // output kumulatif sampai langkah ini; disembunyikan otomatis bila program tidak mencetak apa pun
@@ -693,6 +740,10 @@
       } else tp.once = false;
     }
     tp.p.render(tp.i, Math.min(1, tp.el / d));
+    if (tp.popStep === tp.i) {
+      tp.popStep = -1;
+      emitStepPop(tp.view[tp.i]);
+    }
   }
 
   $('tPlay').addEventListener('click', () => { tp.playing = !tp.playing; tp.once = false; syncPlay(); });
@@ -710,6 +761,7 @@
   $('tRestart').addEventListener('click', () => { goto(0, false); tp.playing = true; syncPlay(); if (quiz.on) quizStart(); });
   $('tScrub').addEventListener('input', () => {
     tp.playing = false; tp.once = false; syncPlay();
+    if (G.pixel && G.pixel.clearFx) G.pixel.clearFx();
     goto(+$('tScrub').value, true);
     tp.el = tp.p.duration(tp.i);
     quizSeek();
@@ -777,23 +829,56 @@
     cv.style.height = h + 'px';
     const grip = $('grip');
     if (grip) grip.hidden = false;
+    syncMinimap();
   }
   /** Kamera Follow: geser viewport mengikuti posisi Gopher bila panggung lebih lebar dari layar. */
   function syncCamera(dt) {
     const vp = $('stageViewport'), cv = $('stage');
-    if (!vp || vp.scrollWidth <= vp.clientWidth + 2 || config.camera !== 'follow' || raceView.active) return;
-    if (performance.now() < userScrollUntil) return;
+    if (!vp || vp.scrollWidth <= vp.clientWidth + 2 || config.camera !== 'follow' || raceView.active) { syncMinimap(); return; }
+    if (performance.now() < userScrollUntil) { syncMinimap(); return; }
     const fx = cv.__focusX;
-    if (fx == null) return;
+    if (fx == null) { syncMinimap(); return; }
     const target = P_clamp(fx * vp.scrollWidth - vp.clientWidth / 2, 0, vp.scrollWidth - vp.clientWidth);
     const alpha = Math.min(1, Math.max(0.08, dt * 0.012));
     if (Math.abs(target - vp.scrollLeft) > 0.5) vp.scrollLeft += (target - vp.scrollLeft) * alpha;
+    syncMinimap();
+  }
+  function syncMinimap() {
+    const mini = $('camMini'), vp = $('stageViewport'), cv = $('stage');
+    if (!mini || !vp || !cv) return;
+    const show = config.camera === 'follow' && !raceView.active && vp.scrollWidth > vp.clientWidth + 4;
+    mini.hidden = !show;
+    if (!show) return;
+    const wPct = Math.max(8, (vp.clientWidth / vp.scrollWidth) * 100);
+    const lPct = P_clamp((vp.scrollLeft / vp.scrollWidth) * 100, 0, 100 - wPct);
+    const view = $('camView'), dot = $('camDot');
+    if (view) { view.style.left = lPct.toFixed(2) + '%'; view.style.width = wPct.toFixed(2) + '%'; }
+    const fx = cv.__focusX != null ? cv.__focusX : (vp.scrollLeft + vp.clientWidth / 2) / vp.scrollWidth;
+    if (dot) dot.style.left = (P_clamp(fx, 0, 1) * 100).toFixed(2) + '%';
   }
   if ($('stageViewport')) {
     const vp = $('stageViewport');
     const pauseFollow = () => { userScrollUntil = performance.now() + 1500; };
     vp.addEventListener('wheel', pauseFollow, { passive: true });
     vp.addEventListener('pointerdown', pauseFollow, { passive: true });
+    vp.addEventListener('scroll', syncMinimap, { passive: true });
+  }
+  if ($('camMini')) {
+    const mini = $('camMini'), vp = $('stageViewport');
+    let pan = false;
+    const panTo = clientX => {
+      if (!vp || vp.scrollWidth <= vp.clientWidth) return;
+      const r = mini.getBoundingClientRect();
+      const f = P_clamp((clientX - r.left) / Math.max(1, r.width), 0, 1);
+      userScrollUntil = performance.now() + 2000;
+      vp.scrollLeft = P_clamp(f * vp.scrollWidth - vp.clientWidth / 2, 0, vp.scrollWidth - vp.clientWidth);
+      syncMinimap();
+    };
+    mini.addEventListener('pointerdown', e => { pan = true; mini.setPointerCapture(e.pointerId); mini.classList.add('drag'); panTo(e.clientX); e.preventDefault(); });
+    mini.addEventListener('pointermove', e => { if (pan) panTo(e.clientX); });
+    const stopPan = () => { if (!pan) return; pan = false; mini.classList.remove('drag'); };
+    mini.addEventListener('pointerup', stopPan);
+    mini.addEventListener('pointercancel', stopPan);
   }
   // seret pojok kanan bawah gambar: perkecil/perbesar (25%..100% dari ruang yang ada)
   if ($('grip')) {
@@ -1032,6 +1117,8 @@
     $('raceDialog').hidden = true;
     if (quiz.on) setQuiz(false);
     raceView.start(res, blocks, loops);
+    clearVarToast();
+    syncMinimap();
     raceShown = false;
     for (const id of ['tracebar', 'errCard', 'quizCard', 'stepNote']) $(id).hidden = true;
     syncActionButtons();
@@ -1154,7 +1241,9 @@
       const { durs, total, speed } = recPlan();
       const nFrames = Math.ceil(total / speed / frameMs);
       const stageCv = $('stage');
+      if (G.pixel && G.pixel.clearFx) G.pixel.clearFx();
       tp.p.render(0, 0);
+      emitStepPop(tp.view[0]);
       const { w, h } = REC.frameSize(frame, format, stageCv.width, stageCv.height);
       const out = document.createElement('canvas');
       out.width = w; out.height = h;
@@ -1178,6 +1267,7 @@
       for (let f = 0; f < nFrames && !recCancel; f++) {
         const adv = frameMs * speed;
         allStages().forEach(s => s.update(adv));
+        if (G.pixel && G.pixel.fxUpdate) G.pixel.fxUpdate(adv);
         let left = adv;
         while (left > 0) { // maju di trace (langkah dipercepat seperti saat diputar biasa)
           const d = durs[i], b = tp.boost[i] || 1, need = (d - el) / b;
@@ -1187,6 +1277,7 @@
             i++; el = 0; ci = 0;
             cues = tp.p.cues(i).sort((a, b) => a.t - b.t);
             output += tp.view[i].step.output || '';
+            if (b < 2.5) emitStepPop(tp.view[i]);
           } else left = 0;
         }
         tp.p.render(i, Math.min(1, el / durs[i]));
@@ -1218,6 +1309,7 @@
       $('recGo').disabled = false;
     } finally {
       recording = false;
+      if (G.pixel && G.pixel.clearFx) G.pixel.clearFx();
       goto(wasI, true);
       tp.el = tp.p.duration(tp.i);
       tp.playing = wasPlaying;
@@ -1243,6 +1335,7 @@
     belah.update(dt);
     menara.update(dt);
     loket.update(dt);
+    if (G.pixel && G.pixel.fxUpdate) G.pixel.fxUpdate(dt);
     G.theme.update(dt); // latar bergerak (awan, bintang, obor, ombak)
     if (recording) { requestAnimationFrame(frame); return; } // perekam yang menggambar panggung
     if (raceView.active) { // lomba menggantikan panggung biasa sampai user keluar

@@ -104,6 +104,7 @@ h2 {
 .stage-frame {
   position: relative;
   display: inline-flex;
+  flex-direction: column;
   max-width: 100%;
   border-radius: 10px;
   border: 1px solid var(--border);
@@ -143,6 +144,84 @@ h2 {
   transition: opacity 0.15s ease;
 }
 .stage-frame:hover .grip, .grip.drag { opacity: 0.78; }
+
+.var-toast[hidden], .cam-mini[hidden] { display: none; }
+.var-toast {
+  position: absolute;
+  top: 28px;
+  right: 8px;
+  z-index: 3;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  max-width: calc(100% - 16px);
+  transition: opacity 0.4s ease;
+}
+.var-toast.fade { opacity: 0; }
+.vt-pill {
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 11px;
+  line-height: 1.3;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--vscode-editorWidget-background, #1e1e1e) 90%, transparent);
+  color: var(--vscode-foreground, #cccccc);
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+  backdrop-filter: blur(4px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  animation: vtPop 0.22s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+.vt-name { font-weight: 700; margin-right: 4px; }
+.vt-old { opacity: 0.58; text-decoration: line-through; }
+.vt-arr { opacity: 0.6; margin: 0 3px; }
+.vt-new { color: var(--vscode-terminal-ansiYellow, #f1d064); font-weight: 700; }
+@keyframes vtPop {
+  0% { opacity: 0; transform: translateY(4px) scale(0.92); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.cam-mini {
+  position: relative;
+  flex: none;
+  height: 10px;
+  margin: 0 22px 4px 10px;
+  z-index: 4;
+  border-radius: 999px;
+  background: rgba(128, 128, 128, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+  touch-action: none;
+  transition: background 0.15s ease;
+}
+.cam-mini:hover, .cam-mini.drag { background: rgba(128, 128, 128, 0.38); }
+.stage-frame:has(#camMini:not([hidden])) .stage-viewport { scrollbar-width: none; }
+.stage-frame:has(#camMini:not([hidden])) .stage-viewport::-webkit-scrollbar { display: none; }
+.cam-view {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.34);
+  border: 1px solid rgba(255, 255, 255, 0.58);
+  pointer-events: none;
+}
+.cam-dot {
+  position: absolute;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--accent);
+  box-shadow: 0 0 0 1.5px #fff;
+  pointer-events: none;
+}
 
 .overlay {
   position: absolute;
