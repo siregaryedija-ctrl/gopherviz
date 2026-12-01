@@ -45,6 +45,118 @@ const musicFiles = (): Record<string, string> =>
   Object.fromEntries(Object.entries(config().get<Record<string, string>>('musicFiles', {})).map(([k, v]) => [themeId(k), v]));
 const INPUTS_KEY = 'gopherviz.inputs';
 
+const DEMOS: Record<string, { language: string; line: number; content: string }> = {
+  bubble: {
+    language: 'python',
+    line: 3,
+    content: [
+      'arr = [5, 1, 4, 2, 8]',
+      'n = len(arr)',
+      'for i in range(n - 1):',
+      '    for j in range(n - i - 1):',
+      '        if arr[j] > arr[j + 1]:',
+      '            arr[j], arr[j + 1] = arr[j + 1], arr[j]',
+      'print(arr)',
+    ].join('\n'),
+  },
+  linked: {
+    language: 'python',
+    line: 9,
+    content: [
+      'class Node:',
+      '    def __init__(self, val, next=None):',
+      '        self.val = val',
+      '        self.next = next',
+      '',
+      'head = Node(1, Node(2, Node(3)))',
+      'prev = None',
+      'curr = head',
+      'while curr is not None:',
+      '    nxt = curr.next',
+      '    curr.next = prev',
+      '    prev = curr',
+      '    curr = nxt',
+    ].join('\n'),
+  },
+  tree: {
+    language: 'python',
+    line: 9,
+    content: [
+      'class Node:',
+      '    def __init__(self, val, left=None, right=None):',
+      '        self.val = val',
+      '        self.left = left',
+      '        self.right = right',
+      '',
+      'root = Node(8, Node(3, Node(1), Node(6)), Node(10, None, Node(14)))',
+      '',
+      'def preorder(node):',
+      '    if node is None:',
+      '        return',
+      '    print(node.val, end=" ")',
+      '    preorder(node.left)',
+      '    preorder(node.right)',
+      '',
+      'preorder(root)',
+    ].join('\n'),
+  },
+  dp: {
+    language: 'python',
+    line: 3,
+    content: [
+      'R, C = 3, 4',
+      'dp = [[1] * C for _ in range(R)]',
+      'for i in range(1, R):',
+      '    for j in range(1, C):',
+      '        dp[i][j] = dp[i - 1][j] + dp[i][j - 1]',
+      'print(dp[R - 1][C - 1])',
+    ].join('\n'),
+  },
+  window: {
+    language: 'javascript',
+    line: 4,
+    content: [
+      'const arr = [2, 1, 5, 1, 3, 2];',
+      'const k = 3;',
+      'let left = 0, sum = 0, best = 0;',
+      'for (let right = 0; right < arr.length; right++) {',
+      '  sum += arr[right];',
+      '  if (right - left + 1 === k) {',
+      '    if (sum > best) best = sum;',
+      '    sum -= arr[left];',
+      '    left++;',
+      '  }',
+      '}',
+      'console.log(best);',
+    ].join('\n'),
+  },
+  evloop: {
+    language: 'javascript',
+    line: 1,
+    content: [
+      'async function run() {',
+      '  console.log("start");',
+      '  setTimeout(() => console.log("timeout"), 0);',
+      '  await Promise.resolve();',
+      '  console.log("microtask done");',
+      '}',
+      'run();',
+    ].join('\n'),
+  },
+  deadlock: {
+    language: 'go',
+    line: 3,
+    content: [
+      'package main',
+      '',
+      'func main() {',
+      '\tch := make(chan int)',
+      '\tch <- 42',
+      '}',
+    ].join('\n'),
+  },
+};
+
 class Controller implements vscode.Disposable {
   private client?: GophervizClient;
   private starting?: Promise<GophervizClient | undefined>;
@@ -516,6 +628,9 @@ class Controller implements vscode.Disposable {
       case 'reveal':
         void this.reveal(m.line, m.file);
         break;
+      case 'openDemo':
+        void this.openDemo(m.id);
+        break;
       case 'step':
         this.stepLine = m.line;
         this.stepFile = m.file ?? '';
@@ -618,6 +733,25 @@ class Controller implements vscode.Disposable {
     }
     this.lastCursorKey = key;
     this.panel.post({ type: 'cursor', line, file, fromReveal: Date.now() < this.revealUntil });
+  }
+
+  private async openDemo(id: string): Promise<void> {
+    const demo = DEMOS[id];
+    if (!demo) {
+      return;
+    }
+    const doc = await vscode.workspace.openTextDocument({ language: demo.language, content: demo.content });
+    const ed = await vscode.window.showTextDocument(doc, {
+      viewColumn: this.editor?.viewColumn ?? vscode.ViewColumn.One,
+      preserveFocus: false,
+    });
+    const idx = Math.max(0, Math.min(demo.line - 1, doc.lineCount - 1));
+    const col = doc.lineAt(idx).firstNonWhitespaceCharacterIndex;
+    const pos = new vscode.Position(idx, col);
+    ed.selection = new vscode.Selection(pos, pos);
+    this.editor = ed;
+    this.schedule(doc, 0);
+    this.panel.show(true);
   }
 
   private async visualize(uri?: vscode.Uri, line?: number): Promise<void> {

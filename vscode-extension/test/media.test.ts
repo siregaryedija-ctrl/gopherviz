@@ -175,3 +175,51 @@ test('linkstage: mendeteksi linked list dari Step.Mem dan Step.Objs, mengabaikan
     assert.equal(D(name), null, `${name} bukan linked list`);
   }
 });
+
+const wd = load('dev/samples.js', 'media/sorts.js', 'media/datastage.js', 'media/dpstage.js');
+
+test('dataWindow: mendeteksi sliding window / two pointers tanpa salah tangkap sort & search', () => {
+  const winTrace = {
+    collection: { kind: 'array', items: ['2', '1', '5', '1', '3', '2'] },
+    steps: [
+      { ops: [{ op: 'read', a: 0 }], vars: { left: '0', right: '0', sum: '2', best: '0' } },
+      { ops: [{ op: 'read', a: 1 }], vars: { left: '0', right: '1', sum: '3', best: '0' } },
+      { ops: [{ op: 'read', a: 2 }], vars: { left: '0', right: '2', sum: '8', best: '8' } },
+      { ops: [{ op: 'read', a: 3 }], vars: { left: '1', right: '3', sum: '7', best: '8' } },
+    ],
+  };
+  const info = wd.GV.dataWindow.detect(winTrace);
+  assert.ok(info, 'sliding window harus terdeteksi');
+  assert.equal(info.lo, 'left');
+  assert.equal(info.hi, 'right');
+  assert.equal(info.kind, 'window');
+  assert.deepEqual([...info.metrics], ['sum', 'best']);
+
+  for (const name of ['bubble', 'sort_sel', 'sort_quick', 'py_linear', 'py_binary']) {
+    assert.equal(wd.GV.dataWindow.detect(wd.SAMPLES[name].trace), null, `${name} bukan sliding window`);
+  }
+});
+
+test('dpstage: parse2D & deteksi tabel DP 2D lintas format', () => {
+  assert.deepEqual([...wd.GV.dp.parse2D('[[0, 1, 2], [3, 4, 5]]').map((r: Any) => [...r])], [['0', '1', '2'], ['3', '4', '5']]);
+  assert.deepEqual([...wd.GV.dp.parse2D('[[0 1] [2 3]]').map((r: Any) => [...r])], [['0', '1'], ['2', '3']]);
+  assert.equal(wd.GV.dp.parse2D('[1, 2, 3]'), null);
+
+  const dpTrace = {
+    steps: [
+      { vars: { i: '0', j: '0', dp: '[[1, 1, 1], [1, 0, 0]]' } },
+      { vars: { i: '1', j: '1', dp: '[[1, 1, 1], [1, 2, 0]]' } },
+      { vars: { i: '1', j: '2', dp: '[[1, 1, 1], [1, 2, 3]]' } },
+    ],
+  };
+  const info = wd.GV.dp.detect(dpTrace);
+  assert.ok(info, 'tabel DP harus terdeteksi');
+  assert.equal(info.varName, 'dp');
+  assert.deepEqual([info.rows, info.cols], [2, 3]);
+
+  // grid statis tidak terdeteksi sebagai DP
+  assert.equal(wd.GV.dp.detect({ steps: [{ vars: { mat: '[[1, 2], [3, 4]]' } }, { vars: { mat: '[[1, 2], [3, 4]]' } }] }), null);
+  for (const name of ['maze_py', 'bubble']) {
+    assert.equal(wd.GV.dp.detect(wd.SAMPLES[name].trace), null, `${name} bukan tabel DP`);
+  }
+});

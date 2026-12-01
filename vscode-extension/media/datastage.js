@@ -13,6 +13,68 @@
   const HI_NAMES = ['hi', 'high', 'right', 'r', 'end', 'last', 'kanan', 'akhir', 'atas'];
   const PTR_NAMES = [...LO_NAMES, 'mid', 'm', 'middle', 'tengah', 'pos', 'probe', 'step', 'prev', 'jump', 'idx', 'index', ...HI_NAMES];
 
+  const WIN_LO = ['left', 'l', 'lo', 'low', 'start', 'begin', 'kiri', 'awal'];
+  const WIN_HI = ['right', 'r', 'hi', 'high', 'end', 'last', 'kanan', 'akhir'];
+  const WIN_METRIC = ['sum', 'window_sum', 'windowsum', 'cur_sum', 'cursum', 'curr_sum', 'total', 'cur', 'curr', 'count', 'cnt', 'len', 'length', 'best', 'ans', 'res', 'max_sum', 'maxsum', 'max_len', 'maxlen', 'min_len', 'minlen'];
+
+  const isIntStr = v => v != null && /^-?\d+$/.test(String(v).trim());
+
+  /** Mendeteksi pola Sliding Window / Two Pointers (dua indeks pengapit di atas array/list). */
+  function detectWindow(trace) {
+    if (!trace || !trace.collection || trace.collection.kind === 'map' || !trace.steps || !trace.steps.length) return null;
+    const items = trace.collection.items || [];
+    if (items.length < 2 || !items.every(v => String(v).length <= 12 && !/^(\[|map\[|\{|&)/.test(String(v)))) return null;
+    if (G.sorts && G.sorts.detect(trace)) return null;
+    const steps = trace.steps;
+    const n = items.length;
+    if (steps.some(s => (s.ops || []).some(o => o.op === 'compare' && o.b == null && (!o.cmp || o.cmp === '==' || o.cmp === '!=')))) return null;
+    const hasCollectionOp = steps.some(s => (s.ops || []).some(o => o.op === 'read' || o.op === 'compare'));
+    if (!hasCollectionOp) return null;
+
+    const varNames = [];
+    for (const s of steps) {
+      for (const k of Object.keys(s.vars || {})) if (!varNames.includes(k)) varNames.push(k);
+    }
+    const lowerMap = new Map(varNames.map(k => [k.toLowerCase(), k]));
+    const pairs = [];
+    for (const loK of WIN_LO) {
+      const a = lowerMap.get(loK);
+      if (!a) continue;
+      for (const hiK of WIN_HI) {
+        const b = lowerMap.get(hiK);
+        if (b && b !== a) pairs.push([a, b, true]);
+      }
+    }
+    const hasWrite = steps.some(s => (s.ops || []).some(o => o.op === 'swap' || o.op === 'set'));
+    if (!hasWrite && lowerMap.has('i') && lowerMap.has('j')) pairs.push([lowerMap.get('i'), lowerMap.get('j'), false]);
+
+    for (const [loName, hiName, explicit] of pairs) {
+      const los = [], his = [];
+      let valid = 0;
+      for (const s of steps) {
+        const v = s.vars || {};
+        if (isIntStr(v[loName]) && isIntStr(v[hiName])) {
+          const lo = +v[loName], hi = +v[hiName];
+          los.push(lo); his.push(hi);
+          if (lo >= 0 && lo <= hi && hi < n) valid++;
+        }
+      }
+      if (valid < 2) continue;
+      const loChg = new Set(los).size > 1, hiChg = new Set(his).size > 1;
+      if (!loChg && !hiChg) continue;
+      if (!explicit && !(his[0] >= n - 2 && his.some((h, idx) => idx > 0 && h < his[0]))) continue;
+      const twoPtr = his.some((h, idx) => idx > 0 && h < his[0]) && los.some((l, idx) => idx > 0 && l > los[0]);
+      const metrics = [];
+      for (const m of WIN_METRIC) {
+        const real = lowerMap.get(m);
+        if (real && real !== loName && real !== hiName && !metrics.includes(real)) metrics.push(real);
+        if (metrics.length >= 2) break;
+      }
+      return { lo: loName, hi: hiName, kind: twoPtr ? 'two-pointers' : 'window', metrics };
+    }
+    return null;
+  }
+
   /**
    * Pencarian bawaan (indexOf, in, std::find, bisect, ...) merekam banyak perbandingan dalam satu
    * langkah. Langkah itu dipecah: satu langkah tampilan per elemen yang dicek; output, isi koleksi,
@@ -160,6 +222,7 @@
     /** Menyiapkan snapshot per langkah. Mengembalikan daftar langkah untuk pemutar. */
     prepare(trace, loop, loops) {
       this.mapMode = false;
+      this.win = null;
       if (trace.collection.kind === 'map') return this.prepareMap(trace);
       let ids = trace.collection.items.map((_, k) => k);
       let next = ids.length;
@@ -219,6 +282,7 @@
       if (elemVars.size) for (const s of this.snaps) s.ptr = s.ptr.filter(p => !elemVars.has(p.name));
       this.prepareSearch(trace);
       this.prepareSort(trace);
+      this.prepareWindow(trace);
 
       // Tinggi gopher = peringkat nilai (1..9), supaya angka besar maupun string tetap terbaca.
       const list = [...seen];
@@ -240,7 +304,7 @@
       let gx = this.slotX(0);
       for (const s of this.snaps) {
         s.gxFrom = gx;
-        const f = this.focusSlots(s) || (s.read >= 0 ? [s.read] : null);
+        const f = this.focusSlots(s) || (s.read >= 0 ? [s.read] : s.win ? [s.win.hi] : null);
         if (f) gx = f.reduce((a, k) => a + this.slotX(k), 0) / f.length;
         s.gx = gx;
       }
@@ -341,6 +405,32 @@
           s.keyV = s.step.vars[so.key];
           s.keyAt = j != null ? Math.max(0, Math.min(n - 1, j + 1)) : idx(s, so.outer);
         }
+      }
+    }
+
+    /** Mode Sliding Window / Two Pointers: menyorot jendela aktif [lo..hi] beserta nilai metriknya. */
+    prepareWindow(trace) {
+      this.win = !this.sort && !this.elim ? detectWindow(trace) : null;
+      if (!this.win) return;
+      const info = this.win;
+      let prev = null;
+      for (const s of this.snaps) {
+        const n = s.order.length, vars = s.step.vars || {};
+        const loRaw = isIntStr(vars[info.lo]) ? +vars[info.lo] : null;
+        const hiRaw = isIntStr(vars[info.hi]) ? +vars[info.hi] : null;
+        const lo = loRaw != null ? P.clamp(loRaw, 0, n - 1) : null;
+        const hi = hiRaw != null ? P.clamp(hiRaw, 0, n - 1) : null;
+        s.prevWin = prev;
+        s.win = lo != null && hi != null && lo <= hi ? { lo, hi } : null;
+        if (s.win) {
+          for (const [nm, k] of [[info.lo, s.win.lo], [info.hi, s.win.hi]]) {
+            if (!s.ptr.some(p => p.name === nm)) s.ptr.push({ name: nm, k });
+          }
+          prev = s.win;
+        }
+        s.winMetrics = info.metrics
+          .map(m => (vars[m] != null ? `${m}=${vars[m]}` : null))
+          .filter(Boolean);
       }
     }
 
@@ -524,6 +614,7 @@
       const foundSlot = matchNow >= 0 ? matchNow : this.search ? s.foundBefore : -1;
       const dim = g => {
         if (this.sort && s.part) return g.slot < s.part.lo || g.slot > s.part.hi ? 0.35 : 1; // quick: di luar partisi
+        if (this.win && s.win) return g.slot < s.win.lo || g.slot > s.win.hi ? 0.45 : 1;
         if (!this.search || g.slot === foundSlot) return 1;
         if (s.range) return g.slot < s.range.lo || g.slot > s.range.hi ? 0.3 : 1;
         return s.checked.has(g.slot) && !(s.cmp && s.cmp.a === g.slot) ? 0.45 : 1;
@@ -534,6 +625,18 @@
       }
       // kubus berangka: warna = peringkat nilai; yang dibandingkan terangkat dan berbingkai
       const d = Math.max(2, Math.round(this.slot / 6)), cs = this.slot - d - 4;
+      let winRect = null;
+      if (this.win && s.win) {
+        const wu = P.ease(P.clamp(t / 0.45, 0, 1));
+        const loF = s.prevWin ? P.lerp(s.prevWin.lo, s.win.lo, wu) : s.win.lo;
+        const hiF = s.prevWin ? P.lerp(s.prevWin.hi, s.win.hi, wu) : s.win.hi;
+        const wx0 = Math.round(this.slotX(loF) - this.slot / 2 + 1);
+        const wx1 = Math.round(this.slotX(hiF) + this.slot / 2 - 1);
+        const wy = GY - cs - d - 5, ww = Math.max(4, wx1 - wx0), wh = cs + d + 8;
+        winRect = { x: wx0, y: wy, w: ww, h: wh };
+        w.fillStyle = 'rgba(47, 174, 165, 0.16)';
+        w.fillRect(wx0, wy, ww, wh);
+      }
       const cmpSlot = g => s.cmp && !s.prevOrder && (g.slot === s.cmp.a || g.slot === s.cmp.b);
       for (const g of L) { w.globalAlpha = dim(g); P.rect(w, Math.round(g.x - cs / 2), GY + 1, cs + d, 1, P.mix(P.VCOL[this.levelOf(g.v)], P.INK, 0.15)); }
       w.globalAlpha = 1;
@@ -562,6 +665,19 @@
       }
 
       if (this.sort) this.drawSortMarks(w, s, L, cs, d, now);
+      if (winRect && s.win) {
+        const { x: wx0, y: wy, w: ww, h: wh } = winRect;
+        w.strokeStyle = '#1f8a8c';
+        w.lineWidth = 1;
+        w.strokeRect(wx0 + 0.5, wy + 0.5, ww - 1, wh - 1);
+        P.rect(w, wx0, wy, 3, 2, '#1f8a8c'); P.rect(w, wx0 + ww - 3, wy, 3, 2, '#1f8a8c');
+        P.rect(w, wx0, wy + wh - 2, 3, 2, '#1f8a8c'); P.rect(w, wx0 + ww - 3, wy + wh - 2, 3, 2, '#1f8a8c');
+        const lbl = this.win.kind === 'two-pointers' ? `PAIR ${s.win.lo},${s.win.hi}` : `WIN ${s.win.lo}..${s.win.hi}`;
+        const lw = P.textW(lbl) + 6, lx = Math.round(P.clamp(wx0 + ww / 2 - lw / 2, 2, this.worldW - lw - 2));
+        const ly = Math.max(19, wy - 9);
+        P.box(w, lx, ly, lw, 8, '#e3faf7', '#1f8a8c');
+        P.textCenter(w, lbl, lx + lw / 2, ly + 2, '#125c5e');
+      }
 
       const at = slot => L.find(g => g.slot === slot);
       if (s.swap && t > 0.04 && t < 0.94) {
@@ -622,6 +738,12 @@
         const u = P.hudBar(w, this.worldW, 17);
         P.text(w, s.target != null ? `FIND ${String(s.target).slice(0, 10)}` : 'FIND', 4, 3, u.fg);
         P.text(w, `CHECK ${s.checks}`, 4, 10, u.accent);
+      } else if (this.win) {
+        const u = P.hudBar(w, this.worldW, 17);
+        const title = this.win.kind === 'two-pointers' ? 'TWO POINTERS' : 'SLIDING WINDOW';
+        const span = s.win ? ` [${s.win.lo}..${s.win.hi}]` : '';
+        P.text(w, title + span, 4, 3, u.fg);
+        P.text(w, (s.winMetrics && s.winMetrics.length ? s.winMetrics.join('  ') : (s.win ? `SIZE ${s.win.hi - s.win.lo + 1}` : 'WINDOW')).slice(0, 44), 4, 10, u.accent);
       }
 
       this.present(s);
@@ -833,4 +955,5 @@
   }
 
   G.DataStage = DataStage;
+  G.dataWindow = { detect: detectWindow };
 })(window.GV = window.GV || {});

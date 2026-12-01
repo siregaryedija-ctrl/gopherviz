@@ -44,7 +44,7 @@
         <div id="stageTip" class="stage-tip" hidden></div>
         <div id="camMini" class="cam-mini" title="Click or drag to pan camera" hidden><div id="camView" class="cam-view"></div><div id="camDot" class="cam-dot"></div></div>
         <div id="grip" class="grip" title="Drag to resize the picture (double-click: full size)" hidden></div>
-        <div id="overlay" class="overlay" hidden><div class="overlay-card"><p id="overlayText"></p><button id="btnRestart" class="btn primary" hidden>Restart server</button></div></div>
+        <div id="overlay" class="overlay" hidden><div class="overlay-card"><p id="overlayText"></p><button id="btnRestart" class="btn primary" hidden>Restart server</button><div id="demoGallery" class="demo-gallery" hidden><p class="demo-label">Try a 1-click example:</p><div class="demo-grid"><button class="demo-btn" data-demo="bubble">Bubble Sort <small>Python</small></button><button class="demo-btn" data-demo="linked">Linked List <small>Python</small></button><button class="demo-btn" data-demo="tree">Binary Tree <small>Python</small></button><button class="demo-btn" data-demo="dp">DP Table <small>Python</small></button><button class="demo-btn" data-demo="window">Sliding Window <small>JS</small></button><button class="demo-btn" data-demo="evloop">Event Loop <small>JS</small></button><button class="demo-btn" data-demo="deadlock">Deadlock <small>Go</small></button></div></div></div></div>
       </div>
     </div>
   </div>
@@ -88,6 +88,7 @@
       <button id="inReroll" class="icon-btn" title="New random numbers for empty inputs"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h12v12H2zM5 4a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm6 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM8 7a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm-3 3a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm6 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/></svg></button>
     </div>
     <p id="stepNote" class="step-note" hidden></p>
+    <div id="runSummary" class="run-summary" hidden></div>
     <p id="note" class="note"></p>
     <section id="partsSection"><h2 id="partsTitle">Loop body</h2><ol id="parts" class="parts"></ol></section>
     <section id="varsSection" hidden><h2>Variables</h2><div id="vars" class="vars"></div></section>
@@ -189,6 +190,7 @@
 <script src="../media/gridstage.js"></script>
 <script src="../media/treestage.js"></script>
 <script src="../media/linkstage.js"></script>
+<script src="../media/dpstage.js"></script>
 <script src="../media/sorts.js"></script>
 <script src="../media/mergestage.js"></script>
 <script src="../media/sqstage.js"></script>

@@ -30,6 +30,7 @@ export type ToPanel =
 export type FromPanel =
   | { type: 'ready' }
   | { type: 'reveal'; line: number; file?: string }
+  | { type: 'openDemo'; id: string }
   | { type: 'setConfig'; key: 'speed' | 'sound' | 'music' | 'size' | 'theme' | 'pixelBg' | 'details' | 'camera' | 'syncCursor'; value: number | boolean | string }
   /** Panel meminta isi file musik sendiri untuk tema ini. */
   | { type: 'musicFile'; theme: string }
@@ -104,7 +105,8 @@ export const TRACE_MARKUP = `<div id="tracebar" class="tracebar" hidden>
     <input id="inputBox" type="text" placeholder="input values, separated by commas (e.g. 25, Alice)" spellcheck="false" autocomplete="off">
     <button id="inReroll" class="icon-btn" title="New random numbers for empty inputs" aria-label="New random numbers">${icon(ICONS.dice)}</button>
   </div>
-  <p id="stepNote" class="step-note" hidden></p>`;
+  <p id="stepNote" class="step-note" hidden></p>
+  <div id="runSummary" class="run-summary" hidden></div>`;
 
 /**
  * Tempat panel (setting gopherviz.location, keputusan user 2026-10-08: bisa dipindah sesuka user):
@@ -315,7 +317,7 @@ export class LoopPanel implements vscode.Disposable, vscode.WebviewViewProvider 
       'media-src blob:',
       `script-src 'nonce-${nonce}'`,
     ].join('; ');
-    const scripts = ['pixel.js', 'theme.js', 'sound.js', 'level.js', 'datastage.js', 'branchstage.js', 'funcstage.js', 'lanestage.js', 'graphstage.js', 'classstage.js', 'islandstage.js', 'gridstage.js', 'treestage.js', 'linkstage.js', 'sorts.js', 'mergestage.js', 'sqstage.js', 'evstage.js', 'race.js', 'recorder.js', 'errorfx.js', 'quiz.js', 'memory.js', 'main.js']
+    const scripts = ['pixel.js', 'theme.js', 'sound.js', 'level.js', 'datastage.js', 'branchstage.js', 'funcstage.js', 'lanestage.js', 'graphstage.js', 'classstage.js', 'islandstage.js', 'gridstage.js', 'treestage.js', 'linkstage.js', 'dpstage.js', 'sorts.js', 'mergestage.js', 'sqstage.js', 'evstage.js', 'race.js', 'recorder.js', 'errorfx.js', 'quiz.js', 'memory.js', 'main.js']
       .map(f => `<script nonce="${nonce}" src="${src(f)}"></script>`)
       .join('\n');
     return `<!doctype html>
@@ -353,6 +355,18 @@ export class LoopPanel implements vscode.Disposable, vscode.WebviewViewProvider 
           <div class="overlay-card">
             <p id="overlayText"></p>
             <button id="btnRestart" class="btn primary" hidden>Restart server</button>
+            <div id="demoGallery" class="demo-gallery" hidden>
+              <p class="demo-label">Try a 1-click example:</p>
+              <div class="demo-grid">
+                <button class="demo-btn" data-demo="bubble">Bubble Sort <small>Python</small></button>
+                <button class="demo-btn" data-demo="linked">Linked List <small>Python</small></button>
+                <button class="demo-btn" data-demo="tree">Binary Tree <small>Python</small></button>
+                <button class="demo-btn" data-demo="dp">DP Table <small>Python</small></button>
+                <button class="demo-btn" data-demo="window">Sliding Window <small>JS</small></button>
+                <button class="demo-btn" data-demo="evloop">Event Loop <small>JS</small></button>
+                <button class="demo-btn" data-demo="deadlock">Deadlock <small>Go</small></button>
+              </div>
+            </div>
           </div>
         </div>
       </div>

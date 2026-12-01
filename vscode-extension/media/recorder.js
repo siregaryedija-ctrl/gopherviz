@@ -258,6 +258,11 @@
     const outLines = (info.output || '').split('\n').filter((l, i, a) => l || i < a.length - 1).slice(-3);
     outLines.forEach((l, i) => ctx.fillText(l.length > 46 ? l.slice(0, 45) + '…' : l, 18 * u, oy + 19 * u + i * lh));
     ctx.fillStyle = '#4f5d80';
+    if (info.summary) {
+      ctx.fillStyle = '#f3c75a';
+      ctx.fillText(info.summary.toLowerCase(), 14 * u, h - 12 * u);
+      ctx.fillStyle = '#4f5d80';
+    }
     ctx.fillText('GopherViz', w - 76 * u, h - 12 * u);
   }
 

@@ -53,6 +53,8 @@
     'main': 'A timeline of the whole program from the start of main. Every called function goes down to a new floor.',
     'class': 'Class = a blueprint (its fields and methods). Every object = a house built from that blueprint; its rooms = fields. Calling a method = the Gopher walks into the house of that object (self/this), so you can see which object changes.',
     'link': 'Linked list = nodes chained together by pointers (next / prev). Changing a pointer rewires the arrow; moving a pointer variable makes the Gopher hop along the chain.',
+    'dp': 'Dynamic Programming table = 2D grid filled step by step from smaller subproblems. Yellow arcs highlight the source cells used to compute each new cell.',
+    'window': 'Sliding Window / Two Pointers = a window frame glides across the array between two index pointers while tracking the window value.',
     'islands': 'This program is split over several files. Every file = an island, its functions = huts. Calling a function from another file = the Gopher crosses a bridge to that island; return = it carries the result coin home.',
     'lanes': 'Every goroutine = one Gopher in its own lane. Channel = a pipe: send throws a ball in, receive takes it out. A waiting Gopher stops until its partner arrives. The order here follows the Go scheduler with one processor; on your computer the order may differ.',
   };
@@ -89,6 +91,7 @@
   const maze = new G.GridStage($('stage'), {});
   const pohon = new G.TreeStage($('stage'), {});
   const link = new G.LinkStage($('stage'), {});
+  const dp = new G.DPStage($('stage'), {});
   const belah = new G.MergeStage($('stage'));
   const menara = new G.SQStage($('stage'));
   const loket = new G.EvStage($('stage'));
@@ -211,11 +214,11 @@
     const block = blocks.find(b => b.id === m.focusBlock) || null;
     const loop = block && block.kind === 'loop' ? loops.find(l => l.id === block.id) || null : null;
 
-    if (!m.server.ok) overlay(m.server.message || 'The gopherviz server is not running.', true);
-    else if (!m.file) overlay('Open a code file to start.');
-    else if (!res) overlay('Analyzing…');
-    else if (!blocks.length) overlay('No function or loop in this file yet.\nTry typing:  for i := 0; i < 3; i++ {}');
-    else if (!block) overlay('Put the cursor inside a function, if, switch or loop,\nor pick a block below.');
+    if (!m.server.ok) overlay(m.server.message || 'The gopherviz server is not running.', true, false);
+    else if (!m.file) overlay('Open a code file to start.', false, true);
+    else if (!res) overlay('Analyzing…', false, false);
+    else if (!blocks.length) overlay('No function or loop in this file yet.\nTry typing:  for i := 0; i < 3; i++ {}', false, true);
+    else if (!block) overlay('Put the cursor inside a function, if, switch or loop,\nor pick a block below.', false, true);
     else overlay(null);
 
     // Renderer hanya diperbarui bila isi blok berubah, supaya animasi tidak tersendat.
@@ -238,10 +241,11 @@
     syncInputBar();
   }
 
-  function overlay(text, restart) {
+  function overlay(text, restart, demos) {
     $('overlay').hidden = !text;
     $('overlayText').textContent = text || '';
     $('btnRestart').hidden = !restart;
+    if ($('demoGallery')) $('demoGallery').hidden = !demos;
   }
 
   // ---------- HTML ----------
@@ -437,9 +441,10 @@
   const laneR = { prepare: tr => lanes.prepare(tr), duration: i => lanes.duration(i), cues: i => lanes.cues(i), render: (i, t) => lanes.render(i, t) };
   const mergeR = { prepare: tr => belah.prepare(tr), duration: i => belah.duration(i), cues: i => belah.cues(i), render: (i, t) => belah.render(i, t) };
   const evR = { prepare: tr => loket.prepare(tr), duration: i => loket.duration(i), cues: i => loket.cues(i), render: (i, t) => loket.render(i, t) };
-  let sqInfo = null, linkInfo = null;
+  let sqInfo = null, linkInfo = null, dpInfo = null;
   const sqR = { prepare: tr => menara.prepare(tr, sqInfo), duration: i => menara.duration(i), cues: i => menara.cues(i), render: (i, t) => menara.render(i, t) };
   const linkR = { prepare: tr => link.prepare(tr, linkInfo), duration: i => link.duration(i), cues: i => link.cues(i), render: (i, t) => link.render(i, t) };
+  const dpR = { prepare: tr => dp.prepare(tr, dpInfo), duration: i => dp.duration(i), cues: i => dp.cues(i), render: (i, t) => dp.render(i, t) };
 
   /** Langkah call/return hanya berarti di mode fungsi; di renderer lain digabung ke langkah berikutnya. */
   function foldCalls(tr) {
@@ -508,16 +513,25 @@
     const evMode = tr.steps.some(s => s.evloop && (s.evloop.micro.length || s.evloop.macro.length));
     // Linked list (next / prev pada Step.Mem atau Step.Objs, termasuk class Node)
     linkInfo = !laneMode && !evMode && !tr.tree && !tr.grid && !tr.graph && !islands && G.link ? G.link.detect(tr) : null;
-    tp.r = linkInfo ? linkR : kind === 'class' ? classR : laneMode ? laneR : evMode ? evR : tr.tree ? treeR : tr.grid ? gridR : tr.graph ? graphR : islands ? islandR : mergeMode ? mergeR : sqInfo ? sqR : dataMode ? dataR : { loop: levelR, if: branchR, switch: branchR, func: funcR }[kind];
+    // Tabel DP 2D (dp[r][c] yang ditulis bertahap)
+    dpInfo = !laneMode && !evMode && !tr.tree && !tr.grid && !tr.graph && !islands && !linkInfo && G.dp ? G.dp.detect(tr) : null;
+    // Sliding window / Two pointers pada koleksi skalar (bahkan jika hanya membaca)
+    const winMode = !dpInfo && !linkInfo && !mergeMode && !sqInfo && !laneMode && !evMode && !islands && !tr.tree && !tr.grid && !tr.graph &&
+      !!coll && coll.kind !== 'map' && coll.items.every(scalar) && G.dataWindow && !!G.dataWindow.detect(tr);
+    tp.r = linkInfo ? linkR : kind === 'class' ? classR : laneMode ? laneR : evMode ? evR : tr.tree ? treeR : tr.grid ? gridR : tr.graph ? graphR : dpInfo ? dpR : islands ? islandR : mergeMode ? mergeR : sqInfo ? sqR : (dataMode || winMode) ? dataR : { loop: levelR, if: branchR, switch: branchR, func: funcR }[kind];
     if (tp.r === laneR) $('explain').textContent = BLOCK_EXPLAIN.lanes;
     else if (tp.r === evR) $('explain').textContent = BLOCK_EXPLAIN.evloop;
     else if (tp.r === islandR) $('explain').textContent = BLOCK_EXPLAIN.islands;
     else if (tp.r === linkR) $('explain').textContent = BLOCK_EXPLAIN.link;
+    else if (tp.r === dpR) $('explain').textContent = BLOCK_EXPLAIN.dp;
+    else if (tp.r === dataR && winMode) $('explain').textContent = BLOCK_EXPLAIN.window;
     tp.p = withErrFx(tp.r);
     level.mode = 'trace'; // hentikan animasi struktur (dan suaranya) di belakang layar
     tp.trace = tr;
     tp.view = tp.r.prepare(tr);
+    if (tp.r === dataR && data.win) $('explain').textContent = BLOCK_EXPLAIN.window;
     tp.hasOutput = tp.view.some(v => (v.group || [v.step]).some(s => !!s.output));
+    tp.summary = computeSummary(tr, tp.view);
     tp.boost = boostOf(tp.view);
     tp.active = true;
     tp.playing = true;
@@ -587,13 +601,41 @@
     return out;
   }
 
+  function computeSummary(tr, view) {
+    const steps = tr.steps || [], last = view[view.length - 1] || {};
+    const outs = view.filter(v => (v.group || [v.step]).some(s => s.output && s.output.trim())).length;
+    const maxDepth = steps.reduce((m, s) => Math.max(m, s.depth || 0), 0);
+    const maxObjs = steps.reduce((m, s) => Math.max(m, (s.objs || []).length), 0);
+    const hasErr = steps.some(s => s.reason === 'panic' || !!s.err);
+    const chips = [{ text: `${view.length} steps`, cls: '' }];
+    const cvs = [`${view.length} STEPS`];
+    if (last.cmpCount != null && tp.stats) {
+      chips.push({ text: `${last.cmpCount} cmp`, cls: '' });
+      cvs.push(`${last.cmpCount} CMP`);
+      if (last.swpCount) { chips.push({ text: `${last.swpCount} swp`, cls: '' }); cvs.push(`${last.swpCount} SWP`); }
+    }
+    if (maxDepth > 0) { chips.push({ text: `depth ${maxDepth}`, cls: '' }); cvs.push(`DEPTH ${maxDepth}`); }
+    if (tr.tree) { chips.push({ text: `${tr.tree.nodes.length} nodes`, cls: '' }); cvs.push(`${tr.tree.nodes.length} NODES`); }
+    else if (linkInfo && link.order.length) { chips.push({ text: `${link.order.length} nodes`, cls: '' }); cvs.push(`${link.order.length} NODES`); }
+    else if (dpInfo) { chips.push({ text: `${dpInfo.rows}x${dpInfo.cols} dp`, cls: '' }); cvs.push(`${dpInfo.rows}x${dpInfo.cols} DP`); }
+    else if (tr.graph) { chips.push({ text: `${tr.graph.nodes.length} nodes`, cls: '' }); cvs.push(`${tr.graph.nodes.length} NODES`); }
+    else if (tr.grid) { chips.push({ text: `${tr.grid.rows.length}x${tr.grid.rows[0].length} grid`, cls: '' }); }
+    else if (maxObjs > 0) { chips.push({ text: `${maxObjs} objs`, cls: '' }); cvs.push(`${maxObjs} OBJS`); }
+    if (outs > 0) { chips.push({ text: `${outs} out`, cls: '' }); if (cvs.length < 3) cvs.push(`${outs} OUT`); }
+    if (hasErr) chips.push({ text: 'stopped on error', cls: 'err' });
+    else if (tr.truncated) chips.push({ text: 'truncated', cls: 'err' });
+    else chips.push({ text: 'completed', cls: 'ok' });
+    return { chips, canvasText: cvs.slice(0, 3).join(' · '), isErr: hasErr || !!tr.truncated };
+  }
+
   function stopTrace() {
     if (tp.active || level.mode === 'trace') level.stopTrace();
     tp.active = false;
     tp.trace = null;
+    tp.summary = null;
     tp.hasOutput = false;
     traceNote = '';
-    for (const id of ['tracebar', 'stepNote', 'varsSection', 'memSection', 'outSection', 'errCard', 'quizCard', 'raceCard']) $(id).hidden = true;
+    for (const id of ['tracebar', 'stepNote', 'runSummary', 'varsSection', 'memSection', 'outSection', 'errCard', 'quizCard', 'raceCard']) $(id).hidden = true;
     $('tScrub').style.setProperty('--pct', '0%');
     if ($('scrubMarks')) $('scrubMarks').innerHTML = '';
     syncActionButtons();
@@ -741,6 +783,12 @@
     $('tScrub').value = String(tp.i);
     const max = Math.max(0, tp.view.length - 1);
     $('tScrub').style.setProperty('--pct', `${max > 0 ? (tp.i / max) * 100 : 0}%`);
+    const rs = $('runSummary');
+    if (rs) {
+      const showSum = tp.i === tp.view.length - 1 && tp.summary && tp.view.length > 1;
+      rs.hidden = !showSum;
+      if (showSum) rs.innerHTML = tp.summary.chips.map(c => `<span class="rs-chip${c.cls ? ' ' + c.cls : ''}">${esc(c.text)}</span>`).join('');
+    }
   }
 
   function syncPlay() {
@@ -765,7 +813,8 @@
         }
       } else tp.once = false;
     }
-    tp.p.render(tp.i, Math.min(1, tp.el / d));
+    const prog = Math.min(1, tp.el / d);
+    tp.p.render(tp.i, prog);
     if (tp.popStep === tp.i) {
       tp.popStep = -1;
       emitStepPop(tp.view[tp.i]);
@@ -900,6 +949,12 @@
     vscode.postMessage({ type: 'setConfig', key: 'music', value: config.music });
   });
   $('btnRestart').addEventListener('click', () => vscode.postMessage({ type: 'restart' }));
+  if ($('demoGallery')) {
+    $('demoGallery').addEventListener('click', e => {
+      const btn = e.target.closest('[data-demo]');
+      if (btn && btn.dataset.demo) vscode.postMessage({ type: 'openDemo', id: btn.dataset.demo });
+    });
+  }
   // Input: dikirim setelah user berhenti mengetik sebentar (atau langsung saat Enter).
   let inputTimer = 0;
   const sendInput = () => { clearTimeout(inputTimer); vscode.postMessage({ type: 'input', text: $('inputBox').value }); };
@@ -1369,7 +1424,7 @@
 
   const REC = G.recorder;
   let recording = false, recCancel = false;
-  const allStages = () => [G.theme, level, data, branch, func, lanes, graph, cls, isles, maze, pohon, link, belah, menara, loket];
+  const allStages = () => [G.theme, level, data, branch, func, lanes, graph, cls, isles, maze, pohon, link, dp, belah, menara, loket];
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const radio = name => (document.querySelector(`input[name="${name}"]:checked`) || {}).value;
 
@@ -1381,6 +1436,8 @@
     if (tr.grid) return `${tr.grid.kind === 'dfs' ? 'DFS' : 'BFS'} Maze`;
     if (tr.tree) return 'DFS Tree';
     if (tp.r === linkR) return linkInfo && linkInfo.doubly ? 'Doubly Linked List' : 'Linked List';
+    if (tp.r === dpR) return 'DP Table';
+    if (tp.r === dataR && data.win) return data.win.kind === 'two-pointers' ? 'Two Pointers' : 'Sliding Window';
     if (tr.graph) return `${(tr.graph.kind || 'DFS').toUpperCase()} Graph`;
     if (tr.class) return `Class ${tr.class.name}`;
     if (tp.r === dataR && data.elim) return 'Search';
@@ -1479,9 +1536,11 @@
             if (b < 2.5) emitStepPop(tp.view[i]);
           } else left = 0;
         }
-        tp.p.render(i, Math.min(1, el / durs[i]));
+        const prog = Math.min(1, el / durs[i]);
+        tp.p.render(i, prog);
         const st = tp.view[i].step;
-        REC.compose(octx, w, h, frame, stageCv, { title, sub, code: tp.code, line: st.line, file: st.file, output, startLine: currentBlock ? currentBlock.line : 1 });
+        const summary = i === tp.view.length - 1 && prog > 0.35 && tp.summary && tp.view.length > 1 ? tp.summary.canvasText : '';
+        REC.compose(octx, w, h, frame, stageCv, { title, sub, code: tp.code, line: st.line, file: st.file, output, startLine: currentBlock ? currentBlock.line : 1, summary });
         if (gif) {
           gif.addFrame(octx.getImageData(0, 0, w, h), frameMs);
           if (f % 3 === 0) { progress((f + 1) / nFrames, `Making GIF… ${Math.round(((f + 1) / nFrames) * 100)}%`); await sleep(0); }
@@ -1532,6 +1591,7 @@
     maze.update(dt);
     pohon.update(dt);
     link.update(dt);
+    dp.update(dt);
     belah.update(dt);
     menara.update(dt);
     loket.update(dt);
@@ -1561,7 +1621,7 @@
   }
 
   G.app = {
-    level, data, branch, func, link, tp, tickTrace, goto, quiz, setQuiz, quizAnswer, quizNext, raceView, applyRace,
+    level, data, branch, func, link, dp, tp, tickTrace, goto, quiz, setQuiz, quizAnswer, quizNext, raceView, applyRace,
     jumpVarChange, jumpToLine, setEditorCursor: c => { editorCursor = { line: (c && c.line) || 0, file: (c && c.file) || '' }; },
   }; // untuk dev/harness.html
   snd.unlock(); // di VS Code suara kadang boleh langsung; kalau tidak, menunggu klik
