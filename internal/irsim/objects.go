@@ -228,8 +228,20 @@ func (it *interp) objSnapshot(e *Env) ([]trace.ObjState, string) {
 				continue
 			}
 			f := trace.MemField{Name: it.display(k, false)}
-			if v.k == kObj && v.o != nil {
-				if id, ok := ob.id[v.o]; ok {
+			uv := v
+			for hop := 0; hop < 4 && uv.k == kPtr && uv.p != nil; hop++ {
+				if uv.p.cell != nil {
+					uv = uv.p.cell.get()
+				} else if uv.p.list != nil && uv.p.idx >= 0 && uv.p.idx < len(uv.p.list.elems) {
+					uv = uv.p.list.elems[uv.p.idx]
+				} else if uv.p.obj != nil && uv.p.field == "" {
+					uv = Value{k: kObj, o: uv.p.obj}
+				} else {
+					break
+				}
+			}
+			if uv.k == kObj && uv.o != nil {
+				if id, ok := ob.id[uv.o]; ok {
 					f.Points = id
 				}
 			}

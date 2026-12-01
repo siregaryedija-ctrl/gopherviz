@@ -212,6 +212,10 @@ type recorder struct {
 	treeIDs  map[any]string   // identitas simpul → ID
 	treeRoot Value            // nilai akar (untuk membaca ulang bila pohon berubah)
 
+	memIDs     map[any]string  // linked list: identitas object/dict → "obj1", ...
+	memPtrVars map[string]bool // nama variabel yang pernah menunjuk ke simpul linked list
+	memActive  bool            // true setelah simpul bertautan terdeteksi
+
 	obj objects // trace class / method: object yang digambar
 }
 

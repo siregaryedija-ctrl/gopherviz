@@ -170,6 +170,8 @@ func (it *interp) add(s trace.Step, e *Env) {
 		if it.rec.objMode() {
 			s.Objs, s.Self = it.objSnapshot(e)
 			it.rec.obj.lastSig = objSig(s.Objs)
+		} else if e != nil {
+			s.Mem = it.linkMem(e)
 		}
 	}()
 	if it.cur != nil {
