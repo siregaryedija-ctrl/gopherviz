@@ -17,11 +17,11 @@ down a pipe into every function call, swaps the cubes of an array, explores a ma
 
 ## Getting started
 
-1. Open a `.go`, `.js`, `.ts`, `.py`, `.php`, `.cpp`, `.c` or `.java` file.
+1. Open a `.go`, `.js`, `.ts`, `.py`, `.php`, `.cpp`, `.c` or `.java` file — or click any **1-click example** right on the empty panel (**Bubble Sort**, **Linked List**, **Binary Tree**, **DP Table**, **Sliding Window**, **Event Loop**, **Deadlock**).
 2. Put the cursor inside a function, loop, `if` or `switch`. The GopherViz panel opens beside your editor.
 3. Or click **▶ Visualize** above a block, or press `Ctrl+Alt+L` (`Cmd+Alt+L` on macOS).
 
-Use the buttons under the picture (or keyboard shortcuts: `Space`, `←`, `→`, `R`) to play, pause, step back and forth, restart, or drag the slider. Use **Follow/Fit** to pan along wide stages or view everything at once, and **Details** to expand variables, step notes and the block list. The line the Gopher is running is highlighted right in your editor.
+Use the buttons under the picture (or keyboard shortcuts: `Space`, `←`, `→`, `R`, `G`, `Esc`) to play, pause, step back and forth, restart, jump to your editor cursor, or drag the timeline slider (colored dots highlight outputs, calls/returns/branches/swaps, and errors). Hover elements on the stage for full details, click them to jump to their line in the editor (even across files), and drag wide stages to pan. Use **Follow/Fit** to pan along wide stages with the minimap or view everything at once, **Sync** to auto-follow your editor cursor, and **Details** to expand clickable variable chips, step notes, and the block list. On the final step, a run summary strip highlights steps, comparisons/swaps, depth, and status.
 
 ## What it shows
 
@@ -32,8 +32,7 @@ Use the buttons under the picture (or keyboard shortcuts: `Space`, `←`, `→`,
 | **Classes and objects**: a class is a blueprint, every object is a house, and a method call walks into its house. ![Classes](images/class.gif) | **if / else and switch**: one floor per branch, and the Gopher takes the first branch that is true. ![If/else](images/ifelse.gif) |
 | **Goroutines and channels**: one lane per goroutine, channels as pipes, and a clear picture of a deadlock. ![Goroutines](images/goroutines.gif) | **JavaScript event loop**: the call stack, the microtask queue and the timer queue, ticket by ticket. ![Event loop](images/events.gif) |
 
-Also: sorting algorithms (bubble, selection, insertion, quick, merge and more) with compare and swap counters, stacks
-and queues, pointers and memory diagrams, maps, and multi-file programs shown as islands joined by bridges.
+Also: sorting algorithms (bubble, selection, insertion, quick, merge and more) with compare and swap counters, **linked lists** (singly, doubly, and circular across all 8 languages), **sliding window & two pointers**, **2D dynamic programming tables** (`dp[i][j]`) with dependency arcs, stacks and queues, pointers and memory diagrams, maps, and multi-file programs shown as islands joined by bridges.
 
 ### Errors, explained
 
@@ -83,6 +82,7 @@ the dice button picks new ones.
 | `gopherviz.realtime` | `true` | Update on every keystroke instead of on save |
 | `gopherviz.details` | `false` | Show explanation text, variables, output and the block list next to the picture |
 | `gopherviz.camera` | `follow` | Camera mode on wide stages: `follow` keeps the view zoomed on the Gopher; `fit` shows the whole stage |
+| `gopherviz.syncCursor` | `false` | Automatically jump the animation to the editor's cursor line inside the visualized block |
 | `gopherviz.highlightLine` | `true` | Highlight the running line in the editor |
 | `gopherviz.codeLens` | `true` | Show **▶ Visualize** above every block |
 | `gopherviz.speed` | `1` | Animation speed: 0.5, 1, 2 or 4 |

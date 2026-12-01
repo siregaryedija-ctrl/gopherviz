@@ -1,8 +1,8 @@
 {
   "name": "gopherviz",
   "displayName": "GopherViz",
-  "description": "See how your code runs as a pixel-art game, live while you type. Loops, if/switch, functions, recursion, classes, sorting, searching, stacks, queues, goroutines and the JS event loop in Go, JavaScript, TypeScript, Python, PHP, C++, C and Java. Your code is simulated, never executed.",
-  "version": "1.2.0",
+  "description": "See how your code runs as a pixel-art game, live while you type. Loops, if/switch, functions, recursion, classes, linked lists, sliding windows, DP tables, sorting, searching, graphs, trees, goroutines and the JS event loop in 8 languages. Your code is simulated, never executed.",
+  "version": "1.3.0",
   "publisher": "gopherviz",
   "license": "MIT",
   "repository": {
@@ -39,6 +39,9 @@
     "recursion",
     "algorithm",
     "sorting",
+    "linked list",
+    "dynamic programming",
+    "sliding window",
     "visualization",
     "learning",
     "education",
