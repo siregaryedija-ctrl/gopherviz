@@ -159,3 +159,19 @@ test('kuis: pilihan masuk akal (boolean hanya lawannya, tanpa FALSE / FalseFalse
   }
   assert.ok(bools > 0, 'tidak ada pertanyaan boolean di sampel');
 });
+
+const wl = load('dev/samples.js', 'media/linkstage.js');
+
+test('linkstage: mendeteksi linked list dari Step.Mem dan Step.Objs, mengabaikan non-linked', () => {
+  const D = (name: string) => wl.GV.link.detect(wl.SAMPLES[name].trace);
+  const goLink = D('linked');
+  assert.ok(goLink, 'linked (Go) harus terdeteksi');
+  assert.equal(goLink.source, 'mem');
+  assert.equal(goLink.doubly, false);
+  const pyLink = D('py_linked');
+  assert.ok(pyLink, 'py_linked (Python class Node) harus terdeteksi');
+  assert.equal(pyLink.source, 'objs');
+  for (const name of ['structs', 'py_class', 'tree_pre', 'bubble']) {
+    assert.equal(D(name), null, `${name} bukan linked list`);
+  }
+});

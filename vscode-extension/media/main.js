@@ -52,6 +52,7 @@
     'func': 'Every function call = the Gopher drops through a pipe to a new floor carrying the arguments; return = climbing back up with a coin holding the value. Recursion = floors stacked downward.',
     'main': 'A timeline of the whole program from the start of main. Every called function goes down to a new floor.',
     'class': 'Class = a blueprint (its fields and methods). Every object = a house built from that blueprint; its rooms = fields. Calling a method = the Gopher walks into the house of that object (self/this), so you can see which object changes.',
+    'link': 'Linked list = nodes chained together by pointers (next / prev). Changing a pointer rewires the arrow; moving a pointer variable makes the Gopher hop along the chain.',
     'islands': 'This program is split over several files. Every file = an island, its functions = huts. Calling a function from another file = the Gopher crosses a bridge to that island; return = it carries the result coin home.',
     'lanes': 'Every goroutine = one Gopher in its own lane. Channel = a pipe: send throws a ball in, receive takes it out. A waiting Gopher stops until its partner arrives. The order here follows the Go scheduler with one processor; on your computer the order may differ.',
   };
@@ -87,6 +88,7 @@
   const isles = new G.IslandStage($('stage'), {});
   const maze = new G.GridStage($('stage'), {});
   const pohon = new G.TreeStage($('stage'), {});
+  const link = new G.LinkStage($('stage'), {});
   const belah = new G.MergeStage($('stage'));
   const menara = new G.SQStage($('stage'));
   const loket = new G.EvStage($('stage'));
@@ -435,8 +437,9 @@
   const laneR = { prepare: tr => lanes.prepare(tr), duration: i => lanes.duration(i), cues: i => lanes.cues(i), render: (i, t) => lanes.render(i, t) };
   const mergeR = { prepare: tr => belah.prepare(tr), duration: i => belah.duration(i), cues: i => belah.cues(i), render: (i, t) => belah.render(i, t) };
   const evR = { prepare: tr => loket.prepare(tr), duration: i => loket.duration(i), cues: i => loket.cues(i), render: (i, t) => loket.render(i, t) };
-  let sqInfo = null;
+  let sqInfo = null, linkInfo = null;
   const sqR = { prepare: tr => menara.prepare(tr, sqInfo), duration: i => menara.duration(i), cues: i => menara.cues(i), render: (i, t) => menara.render(i, t) };
+  const linkR = { prepare: tr => link.prepare(tr, linkInfo), duration: i => link.duration(i), cues: i => link.cues(i), render: (i, t) => link.render(i, t) };
 
   /** Langkah call/return hanya berarti di mode fungsi; di renderer lain digabung ke langkah berikutnya. */
   function foldCalls(tr) {
@@ -503,10 +506,13 @@
     sqInfo = !mergeMode && !laneMode && !islands && kind !== 'class' && G.sq ? G.sq.detect(tr) : null;
     // JavaScript async: event loop tiga jalur (call stack, microtask, timer)
     const evMode = tr.steps.some(s => s.evloop && (s.evloop.micro.length || s.evloop.macro.length));
-    tp.r = kind === 'class' ? classR : laneMode ? laneR : evMode ? evR : tr.tree ? treeR : tr.grid ? gridR : tr.graph ? graphR : islands ? islandR : mergeMode ? mergeR : sqInfo ? sqR : dataMode ? dataR : { loop: levelR, if: branchR, switch: branchR, func: funcR }[kind];
+    // Linked list (next / prev pada Step.Mem atau Step.Objs, termasuk class Node)
+    linkInfo = !laneMode && !evMode && !tr.tree && !tr.grid && !tr.graph && !islands && G.link ? G.link.detect(tr) : null;
+    tp.r = linkInfo ? linkR : kind === 'class' ? classR : laneMode ? laneR : evMode ? evR : tr.tree ? treeR : tr.grid ? gridR : tr.graph ? graphR : islands ? islandR : mergeMode ? mergeR : sqInfo ? sqR : dataMode ? dataR : { loop: levelR, if: branchR, switch: branchR, func: funcR }[kind];
     if (tp.r === laneR) $('explain').textContent = BLOCK_EXPLAIN.lanes;
     else if (tp.r === evR) $('explain').textContent = BLOCK_EXPLAIN.evloop;
     else if (tp.r === islandR) $('explain').textContent = BLOCK_EXPLAIN.islands;
+    else if (tp.r === linkR) $('explain').textContent = BLOCK_EXPLAIN.link;
     tp.p = withErrFx(tp.r);
     level.mode = 'trace'; // hentikan animasi struktur (dan suaranya) di belakang layar
     tp.trace = tr;
@@ -1363,7 +1369,7 @@
 
   const REC = G.recorder;
   let recording = false, recCancel = false;
-  const allStages = () => [G.theme, level, data, branch, func, lanes, graph, cls, isles, maze, pohon, belah, menara, loket];
+  const allStages = () => [G.theme, level, data, branch, func, lanes, graph, cls, isles, maze, pohon, link, belah, menara, loket];
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const radio = name => (document.querySelector(`input[name="${name}"]:checked`) || {}).value;
 
@@ -1374,6 +1380,7 @@
     const tr = tp.trace || {};
     if (tr.grid) return `${tr.grid.kind === 'dfs' ? 'DFS' : 'BFS'} Maze`;
     if (tr.tree) return 'DFS Tree';
+    if (tp.r === linkR) return linkInfo && linkInfo.doubly ? 'Doubly Linked List' : 'Linked List';
     if (tr.graph) return `${(tr.graph.kind || 'DFS').toUpperCase()} Graph`;
     if (tr.class) return `Class ${tr.class.name}`;
     if (tp.r === dataR && data.elim) return 'Search';
@@ -1524,6 +1531,7 @@
     isles.update(dt);
     maze.update(dt);
     pohon.update(dt);
+    link.update(dt);
     belah.update(dt);
     menara.update(dt);
     loket.update(dt);
@@ -1553,7 +1561,7 @@
   }
 
   G.app = {
-    level, data, branch, func, tp, tickTrace, goto, quiz, setQuiz, quizAnswer, quizNext, raceView, applyRace,
+    level, data, branch, func, link, tp, tickTrace, goto, quiz, setQuiz, quizAnswer, quizNext, raceView, applyRace,
     jumpVarChange, jumpToLine, setEditorCursor: c => { editorCursor = { line: (c && c.line) || 0, file: (c && c.file) || '' }; },
   }; // untuk dev/harness.html
   snd.unlock(); // di VS Code suara kadang boleh langsung; kalau tidak, menunggu klik
