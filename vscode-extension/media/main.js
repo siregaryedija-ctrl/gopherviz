@@ -320,7 +320,7 @@
 
   function renderNote(diags) {
     const note = $('note'), b = currentBlock;
-    if (!b) { note.textContent = ''; return; }
+    if (!b) { note.textContent = ''; note.className = 'note'; return; }
     if (b.state === 'incomplete') {
       const d = diags.find(x => x.line >= b.line && x.line <= b.endLine + 1) || diags[0];
       note.textContent = 'This block is not finished yet' + (d ? ` (line ${d.line}: ${d.message})` : '') + '. The Gopher waits until it is complete.';
